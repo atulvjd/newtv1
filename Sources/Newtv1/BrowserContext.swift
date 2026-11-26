@@ -58,9 +58,9 @@ struct BrowserContextView: View {
             }
             DisclosureGroup("Browser extension setup") {
                 VStack(alignment: .leading, spacing: 12) {
-                Text("1. Open your browser’s Extensions page and choose Load unpacked. Select this project’s browser-extension folder.\n2. Copy the extension ID.\n3. Run the host installer below with that ID.\n4. Click the extension on a page, inspect the preview, and choose Save preview to Newtv1.").font(.system(size: 12)).foregroundStyle(WorkspaceTheme.secondary).lineSpacing(5)
-                Text("bash scripts/install-browser-host.sh EXTENSION_ID").font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
-                Text("Supports Chromium browsers with native messaging. Requires this locally built app to stay at its installed path. No account cookies, form values, or browser passwords are requested.").font(.system(size: 11)).foregroundStyle(WorkspaceTheme.secondary)
+                Text("1. Install Newtv1.app in Applications. Copy Extras → Browser Integration from the installer to a permanent folder.\n2. Open your browser’s Extensions page, enable Developer Mode, choose Load unpacked, and select browser-extension inside that folder.\n3. Copy the extension ID and run the installer below from the Browser Integration folder. Replace EXTENSION_ID and choose your browser.\n4. Click the extension on a page and choose Connect this tab. Review its context here before sharing with AI.").font(.system(size: 12)).foregroundStyle(WorkspaceTheme.secondary).lineSpacing(5)
+                Text("bash scripts/install-browser-host.sh EXTENSION_ID brave \"/Applications/Newtv1.app\"").font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                Text("Choose brave, chrome, edge, arc, vivaldi, chromium, or all. For a source checkout, run the script from the repository root and supply the actual app path. The installer copies the native helper to Application Support and grants access to the exact extension ID. Browser passwords and account cookies are not requested.").font(.system(size: 11)).foregroundStyle(WorkspaceTheme.secondary)
                 }.padding(.top, 12)
             }.padding(20).workspaceCard()
         }
