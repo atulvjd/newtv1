@@ -16,7 +16,7 @@ struct ContentView: View {
     @ViewState private var apiKey = ""
     @ViewState private var keyMessage: String?
     @ViewState private var navigationSearch = ""
-    @ViewState private var settingsTab = "Voice"
+    @ViewState private var settingsTab = "Setup"
 
     var body: some View {
         HStack(spacing: 0) {
@@ -92,6 +92,9 @@ struct ContentView: View {
                 TextField("Find a page", text: $navigationSearch).textFieldStyle(.plain).font(.system(size: 12)).accessibilityLabel("Find a workspace page")
                 if !navigationSearch.isEmpty { Button { navigationSearch = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(muted) }.buttonStyle(.plain).help("Clear page search") }
             }.padding(10).background(WorkspaceTheme.background.opacity(0.7), in: RoundedRectangle(cornerRadius: 9)).padding(.horizontal, 16).padding(.bottom, 14)
+            Button { settingsTab = "Setup"; model.page = .settings } label: {
+                Label("Set up features", systemImage: "list.bullet.clipboard").frame(maxWidth: .infinity, alignment: .leading)
+            }.buttonStyle(WorkspaceButtonStyle()).padding(.horizontal, 16).padding(.top, 8)
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 13) {
                     ForEach(navigationSearch.isEmpty ? ["Workspace", "Tools", "Personalize"] : ["Workspace", "Tools", "Personalize", "App"], id: \.self) { group in
@@ -300,8 +303,9 @@ struct ContentView: View {
     private var settings: some View {
         VStack(alignment: .leading, spacing: 24) {
             WorkspaceHeading(title: "Make yourself at home.", subtitle: "Fine-tune your voice, connections, and the way Newt works.")
-            WorkspaceTabs(items: ["Voice", "AI", "Access", "Privacy", "Advanced"], selection: $settingsTab)
+            WorkspaceTabs(items: ["Setup", "Voice", "AI", "Access", "Privacy", "Advanced"], selection: $settingsTab)
             switch settingsTab {
+            case "Setup": featureSetup
             case "Access": accessSettings
             case "AI": aiSettings
             case "Privacy": privacySettings
@@ -309,6 +313,43 @@ struct ContentView: View {
             default: voiceSettings
             }
         }.onAppear { if model.accessibilityIssue { settingsTab = "Access" } }
+    }
+
+    private var featureSetup: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Choose a feature to configure. Saved settings and permission grants do not confirm that an account, model, or integration is working.")
+                .font(.system(size: 12)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+            setupLink("Mac control", icon: "cursorarrow.motionlines", status: model.accessibility ? "Permission granted" : "Permission needed",
+                      detail: "Open apps, arrange windows, click controls, and type using macOS access.") { settingsTab = "Access" }
+            setupLink("Voice", icon: "mic", status: model.microphone && model.speechPermission ? "Permissions granted" : "Permissions needed",
+                      detail: "Choose recognition language, listening behavior, and your wake phrase.") { settingsTab = "Voice" }
+            setupLink("AI answers and plans", icon: "sparkles", status: model.keyConfigured ? "Account configured" : "Account setup needed",
+                      detail: "Choose your provider and model. Generated action plans keep their review step.") { settingsTab = "AI" }
+            setupLink("Screen reading", icon: "text.viewfinder", status: "Configure access",
+                      detail: "Set up Screen Recording for local OCR and optional sharing of one screenshot.") { settingsTab = "Access" }
+            setupLink("Browser integration", icon: "globe", status: "Connect a tab",
+                      detail: "Install the optional extension and native host, then review a connected tab.") { model.page = .browser }
+            setupLink("Connected services", icon: "point.3.connected.trianglepath.dotted", status: "Manage accounts",
+                      detail: "Connect Google, Slack, or Notion and select the access each service needs.") { model.page = .connections }
+            setupLink("Workflows and schedules", icon: "calendar.badge.clock", status: "Configure routines",
+                      detail: "Create command sequences in Workflows, then manage their timing in Routines. Scheduled work needs the app running.") { model.page = .workflows }
+            setupLink("Local AI", icon: "desktopcomputer", status: model.useLocalPlanner ? "Enabled in settings" : "Optional",
+                      detail: "Choose an installed Ollama model and enable the local planner.") { settingsTab = "Advanced" }
+            setupLink("Memory and privacy", icon: "hand.raised", status: "Review preferences",
+                      detail: "Choose whether to retain conversation history and review how context is shared.") { settingsTab = "Privacy" }
+        }
+    }
+
+    private func setupLink(_ name: String, icon: String, status: String, detail: String, action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                Label(name, systemImage: icon).font(.system(size: 15, weight: .medium))
+                Spacer(minLength: 12)
+                Text(status).font(.system(size: 11)).foregroundStyle(muted).multilineTextAlignment(.trailing)
+            }
+            Text(detail).font(.system(size: 12)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+            Button("Configure " + name, action: action).buttonStyle(WorkspaceButtonStyle())
+        }.padding(20).workspaceCard()
     }
 
     private var accessSettings: some View {

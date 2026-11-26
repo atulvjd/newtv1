@@ -8,6 +8,8 @@ Version **0.13.1** improves Apple speech capture: recognition is attached before
 
 ## Workspace
 
+Open **Set up features** in the sidebar or **Settings → Setup** for shortcuts to permissions, AI providers, screen reading, browser integration, connected services, workflows, local AI, and memory preferences. Status labels describe configuration or permission grants, not verified service availability. Newt runs and builds independently of Ultharness.
+
 Version 0.11 brings a consistent charcoal-and-mint workspace, clearer typography, shared buttons and focused text fields, grouped navigation with page search, and pinned Settings and Command library controls. **Newt** is the main voice and text workspace, with compact mode selection and suggestions that fill a draft. Utilities use an adaptive card grid; task conversations and advanced browser setup expand when needed. Notch Studio retains your chosen notch colors and live preview.
 
 **Settings** is split into **Voice**, **AI**, **Access**, **Privacy**, and **Advanced**. Conversation memory is under Privacy; pause duration, language, playback, and wake phrases are under Voice. Page and settings-tab changes return the content to the top. Workflow and command-review dialogs share the same visual style. This release preserves saved workflows, provider credentials, permission requirements, and the two-second speech endpoint.
