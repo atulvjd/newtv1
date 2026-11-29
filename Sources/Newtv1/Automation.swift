@@ -254,6 +254,12 @@ final class Automation {
             return "Saved \(file.lastPathComponent) to Desktop."
         case .lock: try press("control command q")
         case .sleep: _ = try await runner.run("/usr/bin/pmset", ["sleepnow"])
+        case .restart:
+            _ = try await runner.run("/usr/bin/osascript", ["-e", "tell application \"System Events\" to restart"])
+            return "Restart was requested. macOS may show a confirmation before closing apps."
+        case .shutdown:
+            _ = try await runner.run("/usr/bin/osascript", ["-e", "tell application \"System Events\" to shut down"])
+            return "Shutdown was requested. macOS may show a confirmation before closing apps."
         case .reveal(let raw):
             let aliases: [String: String] = ["downloads": "~/Downloads", "desktop": "~/Desktop", "documents": "~/Documents", "home": "~"]
             let path = NSString(string: aliases[raw.lowercased()] ?? raw).expandingTildeInPath

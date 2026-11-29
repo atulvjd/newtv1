@@ -4,13 +4,13 @@ public enum Action: Equatable, Sendable, Codable {
     case openApp(String), quitApp(String), openURL(String), search(String)
     case typeText(String), shortcut(String), click(String), clickNumber(Int)
     case showNumbers, hideNumbers, scroll(String, Int), window(String)
-    case volume(Int), mute(Bool), screenshot, lock, sleep
+    case volume(Int), mute(Bool), screenshot, lock, sleep, restart, shutdown
     case reveal(String), shell(String), workflow(String), wait(Double)
     case system(SystemCommand)
 
     public var needsConfirmation: Bool {
         switch self {
-        case .quitApp, .shell, .lock, .sleep: return true
+        case .quitApp, .shell, .lock, .sleep, .restart, .shutdown: return true
         case .system(let command): return command.needsConfirmation
         default: return false
         }
@@ -43,6 +43,8 @@ public enum Action: Equatable, Sendable, Codable {
         case .screenshot: return "Save screenshot to Desktop"
         case .lock: return "Lock screen"
         case .sleep: return "Put Mac to sleep"
+        case .restart: return "Restart Mac"
+        case .shutdown: return "Shut down Mac"
         case .reveal(let path): return "Reveal \(path) in Finder"
         case .shell(let command): return "Run shell: \(command)"
         case .workflow(let name): return "Run workflow “\(name)”"
@@ -111,8 +113,15 @@ public struct CommandParser {
         case "screenshot", "take screenshot", "take a screenshot": return .screenshot
         case "mute", "mute audio": return .mute(true)
         case "unmute", "unmute audio": return .mute(false)
-        case "lock", "lock screen", "lock my mac": return .lock
-        case "sleep", "sleep my mac": return .sleep
+        case "lock", "lock screen", "lock my mac", "lock computer": return .lock
+        case "sleep", "sleep my mac", "put my mac to sleep", "put computer to sleep": return .sleep
+        case "restart", "restart my mac", "restart computer": return .restart
+        case "shut down", "shutdown", "shut down my mac", "turn off my mac", "turn off computer": return .shutdown
+        case "open settings", "open system settings", "system settings", "settings": return .openApp("System Settings")
+        case "open downloads", "show downloads", "open download folder": return .reveal("downloads")
+        case "open documents", "show documents", "open document folder": return .reveal("documents")
+        case "open desktop", "show desktop folder": return .reveal("desktop")
+        case "open home folder", "show home folder": return .reveal("home")
         case "maximize", "maximize window", "fill screen": return .window("maximize")
         case "center window": return .window("center")
         case "minimize", "minimize window": return .window("minimize")
@@ -151,6 +160,8 @@ public struct CommandParser {
         for prefix in ["search for ", "search "] {
             if let value = argument(prefix) { return .search(value) }
         }
+        // This must be checked before the generic “open <app>” rule below.
+        if let value = argument("open folder ") { return .reveal(value) }
         for prefix in ["open ", "launch ", "switch to "] {
             if let value = argument(prefix) {
                 if value.contains("://") || (value.contains(".") && !value.contains(" ") && !value.lowercased().hasSuffix(".app")) {
@@ -161,7 +172,9 @@ public struct CommandParser {
         }
         if let value = argument("go to ") { return .openURL(value) }
         if let value = argument("quit ") { return .quitApp(value) }
-        if let value = argument("reveal ") { return .reveal(value) }
+        for prefix in ["reveal ", "show folder "] {
+            if let value = argument(prefix) { return .reveal(value) }
+        }
         if let value = argument("press ") { return .shortcut(value.lowercased()) }
         if let value = argument("click ") {
             if let number = Self.number(value.lowercased()) {

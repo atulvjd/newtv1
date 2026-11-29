@@ -73,13 +73,23 @@ final class CommandTests {
         XCTAssertEqual(try parser.parse("open https://apple.com").actions, [.openURL("https://apple.com")])
         XCTAssertEqual(try parser.parse("open Safari.app").actions, [.openApp("Safari.app")])
         XCTAssertEqual(try parser.parse("switch to System Settings").actions, [.openApp("System Settings")])
+        XCTAssertEqual(try parser.parse("open settings").actions, [.openApp("System Settings")])
+        XCTAssertEqual(try parser.parse("open downloads").actions, [.reveal("downloads")])
+        XCTAssertEqual(try parser.parse("show documents").actions, [.reveal("documents")])
     }
 
     func testRiskClassification() throws {
-        for value in ["quit Safari", "shell pwd", "lock screen", "sleep my mac", "open Safari then quit Notes"] {
+        for value in ["quit Safari", "shell pwd", "lock screen", "sleep my mac", "restart my mac", "shut down", "open Safari then quit Notes"] {
             XCTAssertTrue(try parser.parse(value).needsConfirmation, value)
         }
         for value in ["open Safari", "type quit Safari", "left half", "show numbers", "volume 0"] { XCTAssertFalse(try parser.parse(value).needsConfirmation, value) }
+    }
+
+    func testSiriStylePowerAndFolderPhrases() throws {
+        XCTAssertEqual(try parser.parse("put computer to sleep").actions, [.sleep])
+        XCTAssertEqual(try parser.parse("restart computer").actions, [.restart])
+        XCTAssertEqual(try parser.parse("turn off my mac").actions, [.shutdown])
+        XCTAssertEqual(try parser.parse("open folder ~/Documents").actions, [.reveal("~/Documents")])
     }
 
     func testShortcutAndScroll() throws {
@@ -1170,6 +1180,7 @@ struct CoreChecks {
             ("empty and unknown commands", suite.testEmptyAndUnknown),
             ("URLs and apps", suite.testURLsAndApps),
             ("risk classification", suite.testRiskClassification),
+            ("Siri-style power and folder phrases", suite.testSiriStylePowerAndFolderPhrases),
             ("shortcuts and scrolling", suite.testShortcutAndScroll),
             ("workflow expansion", suite.testWorkflowExpansion),
             ("nested risk propagation", suite.testWorkflowRiskCannotBeHidden),

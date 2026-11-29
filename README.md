@@ -173,14 +173,14 @@ Listening starts manually. Single-request capture accepts speech directly, waits
 | Input | `type Hello world`, `press command shift s`, `press return`, `copy`, `paste`, `undo` |
 | Scroll | `scroll down`, `scroll up five`, `scroll right 3` |
 | Windows | `left half`, `right half`, `top half`, `bottom half`, `maximize window`, `center window`, `minimize window` |
-| Mac | `volume fifty`, `mute`, `unmute`, `take a screenshot`, `lock screen`, `sleep my mac` |
-| Files | `reveal downloads`, `reveal ~/Documents` |
+| Mac | `volume fifty`, `mute`, `unmute`, `take a screenshot`, `lock screen`, `sleep my mac`, `restart my mac`, `shut down` |
+| Settings & files | `open settings`, `open Wi-Fi settings`, `open downloads`, `show documents`, `reveal ~/Documents` |
 | Sequences | `open Safari then left half`, `wait 2 seconds`, `run focus mode` |
 | Shell | `shell pwd` — always requires on-screen approval |
 
 Literal commands (`type`, `write`, `dictate`, `search`, `shell`) consume the entire remainder, including the word “then”. For example, `open Notes then type tea then coffee` types “tea then coffee”. Use separate workflow lines for sequences involving literal commands.
 
-Quit, lock, sleep, and shell steps open a review sheet **before any step in that plan executes**. While listening, “Newt, confirm” approves non-shell, non-AI plans and “Newt, cancel” dismisses them. Shell and AI plans require an on-screen click. Shell commands run through `/bin/zsh -c` as your current user, not root, with a 30-second process timeout and at most 16 KiB displayed output. Stop/timeout terminates the direct process; detached subprocesses may survive. Do not start persistent background jobs through this command runner.
+Quit, lock, sleep, restart, shutdown, and shell steps open a review sheet **before any step in that plan executes**. While listening, “Newt, confirm” approves non-shell, non-AI plans and “Newt, cancel” dismisses them. Shell and AI plans require an on-screen click. Shell commands run through `/bin/zsh -c` as your current user, not root, with a 30-second process timeout and at most 16 KiB displayed output. Stop/timeout terminates the direct process; detached subprocesses may survive. Do not start persistent background jobs through this command runner.
 
 ## Workflows
 
