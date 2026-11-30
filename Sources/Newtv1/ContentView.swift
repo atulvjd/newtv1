@@ -493,6 +493,7 @@ private let commandGroups: [(String, [String])] = [
     ("System controls", ["dark mode", "light mode", "wifi on", "wifi off", "hide dock", "show dock", "brightness up", "brightness down", "keep awake for thirty minutes", "allow sleep", "sleep display"]),
     ("Audio & microphone", ["volume up", "volume down", "microphone volume fifty", "mute microphone", "unmute microphone", "audio output MacBook Pro Speakers", "next track", "previous track", "play pause"]),
     ("Reminders, calls & media", ["remind me to call Dad in ten minutes", "set an alarm for two hours", "send message to Alex saying I am on my way", "facetime Priya", "play", "pause", "shuffle music", "repeat track", "play song Midnight City"]),
+    ("Scheduled alerts", ["remind me tomorrow at 7 am to call Dad", "remind me every day at 6 pm to exercise", "remind me every weekday at 9 am to start work", "set an alarm tomorrow at 7 am called Morning", "show alerts", "snooze reminder exercise for ten minutes", "cancel reminder exercise"]),
     ("Screen context", ["read my screen", "what is on my screen", "ask about my screen where is the save button", "discard screen"]),
     ("Mac & files", ["volume fifty", "mute", "unmute", "take a screenshot", "reveal downloads", "reveal ~/Documents", "lock screen", "sleep my mac"]),
     ("Sequences & power commands", ["open Safari then left half", "run focus mode", "wait 2 seconds", "shell pwd"])
