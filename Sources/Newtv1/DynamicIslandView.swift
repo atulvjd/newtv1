@@ -20,6 +20,7 @@ struct DynamicIslandView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var transitionAnimation: Animation? { config.animations && !reduceMotion ? .spring(response: 0.38, dampingFraction: 0.88) : nil }
     private var signal: NewtSignalState { model.error != nil ? .attention : model.busy || model.speechStarting || speech.isTranscribing ? .working : speech.isListening || speaker.speaking ? .listening : .idle }
+    private var foreground: Color { tint.islandForeground }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -30,6 +31,11 @@ struct DynamicIslandView: View {
                         Image(systemName: section.icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(activityColor(section))
                         Text(section == .voice ? "Newt" : section.title).font(.system(size: 12, weight: .semibold))
                         Spacer()
+                        Button { controller.togglePin() } label: {
+                            Image(systemName: controller.pinned ? "pin.fill" : "pin")
+                                .font(.system(size: 11)).foregroundStyle(controller.pinned ? tint : .white.opacity(0.4))
+                                .frame(width: 28, height: 28)
+                        }.help(controller.pinned ? "Unpin island" : "Keep island expanded").accessibilityLabel(controller.pinned ? "Unpin island" : "Pin island")
                         moduleMenu
                         Button { controller.dismissIsland() } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).frame(width: 25, height: 25).background(.white.opacity(0.08), in: Circle()) }.help("Collapse island · Escape")
                     }.foregroundStyle(.white.opacity(0.8))
@@ -53,7 +59,7 @@ struct DynamicIslandView: View {
                         .background {
                             GeometryReader { actual in
                                 Color.clear.preference(key: NotchGridMeasurementKey.self, value: NotchGridMeasurement(width: controller.panelWidth - 36,
-                                    height: actual.size.height + (activities.count > 1 ? 46 : 0), sections: [section], rowHeight: config.horizontalHeight))
+                                    height: actual.size.height + 14 + (activities.count > 1 ? 46 : 0), sections: [section], rowHeight: config.horizontalHeight))
                             }
                         }
                     footer
@@ -68,6 +74,10 @@ struct DynamicIslandView: View {
         .frame(width: controller.panelWidth, height: controller.panelHeight, alignment: .top)
         .background {
             NotchSurface(config: surface)
+                .overlay(alignment: .bottom) {
+                    LinearGradient(colors: [activityColor(section).opacity(controller.expanded ? 0.065 : 0), .clear], startPoint: .bottom, endPoint: .top)
+                        .frame(height: 130).allowsHitTesting(false)
+                }
                 .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(.white.opacity(controller.expanded ? 0.08 : 0.025), lineWidth: 0.7))
         }
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
@@ -75,7 +85,8 @@ struct DynamicIslandView: View {
         .animation(transitionAnimation, value: section)
         .onHover { controller.hover($0) }
         .onLongPressGesture(minimumDuration: 0.32) { controller.setExpanded(true) }
-        .gesture(DragGesture(minimumDistance: 24).onEnded { value in
+        .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { value in
+            guard value.startLocation.y < controller.topHeight + 48 else { return }
             if value.translation.height < -24 { controller.dismissIsland() }
             else if abs(value.translation.width) > 30, activities.count > 1 {
                 controller.focus(section == activities[0] ? activities[1] : activities[0])
@@ -102,7 +113,7 @@ struct DynamicIslandView: View {
                     else if activities[0] == .timer, let end = model.notchTimerEnd {
                         Text(end, style: .timer).font(.system(size: 11, weight: .medium, design: .rounded)).monospacedDigit().foregroundStyle(.orange)
                     }
-                    else if activities[0] == .media { Image(systemName: "waveform").font(.system(size: 15)).foregroundStyle(.pink) }
+                    else if activities[0] == .media { ListeningRibbon(level: media.track?.playing == true ? 0.8 : 0, tint: .pink, animated: config.animations).frame(width: 24) }
                     else { NewtSignal(state: signal, level: speech.level, tint: tint, animated: config.animations).frame(width: 24, height: 24) }
                 }.frame(width: config.wingWidth, height: controller.topHeight)
             }.help(activities.count > 1 ? "Expand \(activities[1].title)" : controller.expanded ? "Collapse island" : "Expand island")
@@ -133,14 +144,14 @@ struct DynamicIslandView: View {
                     Spacer()
                     Text(model.targetName).font(.system(size: 10)).lineLimit(1)
                 }.foregroundStyle(.white.opacity(0.4))
-                Text(model.error != nil ? "A little help needed." : model.busy ? "On it." : speech.isTranscribing ? "Got it." : speech.isListening ? "I'm listening." : speaker.speaking ? "Here's what I found." : "What can I do for you?")
+                Text(model.error != nil ? "Let’s get this sorted." : model.busy ? "Making it happen." : speech.isTranscribing ? "Putting words together." : speech.isListening ? "Go ahead. I’m listening." : speaker.speaking ? "Here’s what I found." : "A little help, right here.")
                     .font(.system(size: 25, weight: .semibold, design: .rounded)).tracking(-0.7)
                 Text(model.error ?? (speech.isTranscribing ? "Microphone off. Preparing your request…" : speech.transcript.isEmpty ? "Speak naturally. Pause for two seconds to send." : speech.transcript))
                     .font(.system(size: 13)).foregroundStyle(model.error != nil ? .orange : .white.opacity(0.5)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 if model.error != nil { Button("View details") { model.openCommandCenter(page: model.accessibilityIssue ? .settings : .companion) }.font(.system(size: 11, weight: .medium)).foregroundStyle(tint) }
                 if speech.isCapturing, config.showWaveform { ListeningRibbon(level: speech.level, tint: tint, animated: config.animations).frame(height: 20) }
                 if !speech.isListening, !speech.isTranscribing, !model.busy, model.error == nil {
-                    if let activity = model.activities.first {
+                    if let activity = model.activities.first, activity.date.timeIntervalSinceNow > -30 {
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: activity.state == .success ? "checkmark.circle.fill" : activity.state == .failed ? "exclamationmark.circle" : "clock")
                                 .foregroundStyle(activity.state == .success ? tint : .white.opacity(0.4))
@@ -150,9 +161,9 @@ struct DynamicIslandView: View {
                             .background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
                     } else {
                         HStack(spacing: 8) {
-                            quickAction("Windows", icon: "rectangle.split.2x1", command: "left half")
-                            quickAction("Screen", icon: "viewfinder", command: "read my screen")
-                            quickAction("Music", icon: "play.fill", command: "play pause")
+                            ForEach(config.shortcuts.prefix(3)) { shortcut in
+                                quickAction(shortcut.title, icon: shortcut.icon, command: shortcut.command)
+                            }
                         }
                     }
                 }
@@ -179,12 +190,14 @@ struct DynamicIslandView: View {
         HStack(spacing: 10) {
             Button { model.toggleListening() } label: {
                 Label(model.speechStarting ? "Cancel startup" : speech.isTranscribing ? "Cancel transcription" : speech.isListening ? "Stop listening" : "Start listening", systemImage: speech.isListening ? "stop.fill" : "mic.fill")
-                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(.black).frame(maxWidth: .infinity).frame(height: 38)
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(foreground).frame(maxWidth: .infinity).frame(height: 40)
                     .background(tint, in: Capsule())
             }
             Button { model.stop(); speech.stop() } label: { Image(systemName: "stop.fill").font(.system(size: 11)).frame(width: 38, height: 38).background(.white.opacity(0.09), in: Circle()) }.help("Stop all actions")
             Button { model.openCommandCenter(page: .companion) } label: { Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .medium)).frame(width: 38, height: 38).background(.white.opacity(0.09), in: Circle()) }.help("Open Newt workspace")
         }
+        .padding(.top, 12)
+        .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.065)).frame(height: 0.5) }
     }
 
     private func quickAction(_ title: String, icon: String, command: String) -> some View {
@@ -192,7 +205,7 @@ struct DynamicIslandView: View {
             Label(title, systemImage: icon).font(.system(size: 10, weight: .medium))
                 .frame(maxWidth: .infinity).padding(.vertical, 10)
                 .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
-        }.help(command)
+        }.help(command).disabled(model.busy || model.pending != nil)
     }
 
     @ViewBuilder private func activityIcon(_ item: NotchSection) -> some View {
@@ -229,6 +242,8 @@ struct IslandMediaView: View {
                 HStack(spacing: 14) {
                     IslandArtwork(track: track, tint: tint).frame(width: 58, height: 58).clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                     VStack(alignment: .leading, spacing: 4) {
+                        Text(track.player == .music ? "APPLE MUSIC" : "SPOTIFY")
+                            .font(.system(size: 8, weight: .semibold, design: .monospaced)).tracking(1.6).foregroundStyle(tint.opacity(0.8))
                         Text(track.title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
                         Text(track.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
                     }
@@ -250,7 +265,7 @@ struct IslandMediaView: View {
                 }
                 HStack(spacing: 42) {
                     Button { media.control(.previous) } label: { Image(systemName: "backward.fill") }.help("Previous track")
-                    Button { media.control(.toggle) } label: { Image(systemName: track.playing ? "pause.fill" : "play.fill").font(.system(size: 26)) }.help(track.playing ? "Pause" : "Play")
+                    Button { media.control(.toggle) } label: { Image(systemName: track.playing ? "pause.fill" : "play.fill").font(.system(size: 20)).foregroundStyle(tint.islandForeground).frame(width: 54, height: 54).background(tint, in: Circle()) }.help(track.playing ? "Pause" : "Play")
                     Button { media.control(.next) } label: { Image(systemName: "forward.fill") }.help("Next track")
                 }.font(.system(size: 18)).buttonStyle(.plain).disabled(media.refreshing)
                 if let lyric = media.currentLyric { Text(lyric).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(2) }
@@ -261,5 +276,15 @@ struct IslandMediaView: View {
     private func timestamp(_ seconds: Double) -> String {
         let value = Int(max(0, seconds))
         return String(format: "%d:%02d", value / 60, value % 60)
+    }
+}
+
+extension Color {
+    /// Keep labels readable for both dark and light custom notch accents.
+    var islandForeground: Color {
+        guard let rgb = NSColor(self).usingColorSpace(.sRGB) else { return .black }
+        func linear(_ value: CGFloat) -> Double { let v = Double(value); return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        let luminance = 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
+        return luminance > 0.179 ? .black : .white
     }
 }
