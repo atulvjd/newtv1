@@ -141,6 +141,7 @@ final class AppModel: ObservableObject {
     }
     @Published var scratchpad: String { didSet { UserDefaults.standard.set(scratchpad, forKey: "notchScratchpad") } }
     @Published var notchTimerEnd: Date?
+    @Published private(set) var notchTimerDuration = 1500.0
     @Published var notchTimerFinished = false
     let chatGPT = ChatGPTConnection.shared
     private var chatGPTSubscription: AnyCancellable?
@@ -304,7 +305,8 @@ final class AppModel: ObservableObject {
 
     func startNotchTimer(minutes: Int) {
         notchTimerFinished = false
-        notchTimerEnd = Date().addingTimeInterval(Double(max(1, min(minutes, 180))) * 60)
+        notchTimerDuration = Double(max(1, min(minutes, 180))) * 60
+        notchTimerEnd = Date().addingTimeInterval(notchTimerDuration)
     }
 
     func reviewRoutine(_ routine: ScheduledRoutine) {
