@@ -308,6 +308,7 @@ struct NotchModule: View {
                     }
                 }
             }
+            AlertListView(store: model.automation.alerts, model: model, limit: 2)
         case .notes:
             Text(model.scratchpad.isEmpty ? "A thought worth keeping?" : model.scratchpad).font(.system(size: 11)).foregroundStyle(model.scratchpad.isEmpty ? .gray : .white.opacity(0.8)).lineLimit(model.notch.compactRows ? 2 : 5)
             Button("Edit scratchpad ↗") { model.openCommandCenter(page: .notch) }.buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(tint)

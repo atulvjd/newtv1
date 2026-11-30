@@ -144,6 +144,7 @@ final class AppModel: ObservableObject {
     @Published var notchTimerFinished = false
     let chatGPT = ChatGPTConnection.shared
     private var chatGPTSubscription: AnyCancellable?
+    private var alertSubscription: AnyCancellable?
     @Published var keyConfigured: Bool
     @Published var useOpenAI: Bool { didSet { UserDefaults.standard.set(useOpenAI, forKey: "useOpenAI") } }
     @Published var allowWebSearch: Bool { didSet { UserDefaults.standard.set(allowWebSearch, forKey: "allowWebSearch") } }
@@ -246,6 +247,9 @@ final class AppModel: ObservableObject {
             catch { keyConfigured = false; self.error = error.localizedDescription }
         }
         updateTarget(NSWorkspace.shared.frontmostApplication)
+        alertSubscription = automation.alerts.objectWillChange.sink { [weak self] _ in
+            Task { @MainActor [weak self] in self?.objectWillChange.send() }
+        }
         activationObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] notification in
             let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             Task { @MainActor [weak self] in
@@ -470,6 +474,10 @@ final class AppModel: ObservableObject {
     func processCompanionInput(_ text: String) {
         if handleScreenRequest(text) { return }
         let lower = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        if assistantMode != .guide, assistantMode != .dictate,
+           ["remind me ", "set a reminder ", "set reminder ", "set an alarm ", "set alarm ", "wake me ", "snooze alert ", "snooze reminder ", "snooze alarm ", "cancel alert ", "cancel reminder ", "cancel alarm "].contains(where: lower.hasPrefix) {
+            submit(text); return
+        }
         // Local commands remain available in Talk mode and take precedence over
         // the AI routine proposer, including “remind me to …”.
         if assistantMode != .guide, assistantMode != .dictate, (try? CommandParser().parse(text)) != nil {
@@ -722,6 +730,10 @@ final class AppModel: ObservableObject {
                     if let i = agentJobs.firstIndex(where: { $0.id == jobID }) { agentJobs[i].remaining = Array(plan.actions.dropFirst(index)) }
                     let before = jobID != nil ? automation.localObservation() : ""
                     let result = try await automation.execute(action)
+                    if case .alert(.show) = action { openCommandCenter(page: .utilities) }
+                    if !automation.alerts.items.isEmpty, notch.hiddenSections.contains(.timer) {
+                        notch.hiddenSections.removeAll { $0 == .timer }
+                    }
                     var verification = "Command dispatched; semantic outcome requires inspection."
                     if jobID != nil {
                         try await Task.sleep(nanoseconds: 180_000_000)

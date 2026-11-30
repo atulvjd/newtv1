@@ -168,6 +168,7 @@ struct DynamicIslandView: View {
                     Text(model.notchTimerFinished ? "Time's up." : "Make a little time.").font(.system(size: 25, weight: .semibold, design: .rounded))
                     HStack(spacing: 12) { ForEach([5, 15, 25], id: \.self) { minutes in Button("\(minutes) min") { model.startNotchTimer(minutes: minutes) }.font(.system(size: 12, weight: .medium)).padding(.horizontal, 16).padding(.vertical, 10).background(.white.opacity(0.08), in: Capsule()) } }
                 }
+                AlertListView(store: model.automation.alerts, model: model, limit: 2)
             }
         default:
             NotchModule(section: section, model: model, speech: speech, showHeading: false)

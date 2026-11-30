@@ -226,6 +226,10 @@ struct UtilitiesView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 18, alignment: .top)], alignment: .leading, spacing: 18) {
                 utilityCard("Audio output", icon: "speaker.wave.2") { AudioModule(audio: model.audio) }
                 utilityCard("Calendar", icon: "calendar") { CalendarModule(calendar: model.calendar) }
+                utilityCard("Reminders & alarms", icon: "bell.badge") {
+                    if model.automation.alerts.items.isEmpty { Text("Say “remind me tomorrow at 7 am to call Dad”.").font(.system(size: 12)).foregroundStyle(.secondary) }
+                    AlertListView(store: model.automation.alerts, model: model)
+                }
                 utilityCard("Downloads", icon: "arrow.down.circle") { DownloadsModule(files: model.files) }
                 utilityCard("File shelf", icon: "tray") { FileShelfModule(files: model.files) }
                 utilityCard("System monitor", icon: "gauge.with.dots.needle.50percent") { SystemModule(monitor: model.monitor) }

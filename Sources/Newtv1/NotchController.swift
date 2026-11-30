@@ -15,7 +15,7 @@ final class NotchController: ObservableObject {
     var islandActivities: [NotchSection] {
         IslandActivities.active(listening: model.speech.isListening || model.speechStarting || model.speaker.speaking,
             working: model.busy || model.browserAgent.busy, attention: model.error != nil,
-            playing: model.nowPlaying.track?.playing == true, timer: model.notchTimerEnd != nil || model.notchTimerFinished,
+            playing: model.nowPlaying.track?.playing == true, timer: model.notchTimerEnd != nil || model.notchTimerFinished || !model.automation.alerts.items.isEmpty,
             visible: model.notch.normalized().visibleSections)
     }
     var islandSection: NotchSection { selectedSection ?? islandActivities[0] }
