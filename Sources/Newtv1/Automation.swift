@@ -260,6 +260,28 @@ final class Automation {
         case .shutdown:
             _ = try await runner.run("/usr/bin/osascript", ["-e", "tell application \"System Events\" to shut down"])
             return "Shutdown was requested. macOS may show a confirmation before closing apps."
+        case .reminder(let title, let seconds):
+            let escapedTitle = appleScriptString(title)
+            let due = seconds.map { "(current date) + \($0)" } ?? "missing value"
+            let script = "tell application \"Reminders\"\nset targetList to list \"Reminders\"\nif not (exists targetList) then set targetList to make new list with properties {name:\"Reminders\"}\ntell targetList\nmake new reminder with properties {name:\(escapedTitle), remind me date:\(due)}\nend tell\nend tell"
+            _ = try await runner.run("/usr/bin/osascript", ["-e", script])
+            return seconds.map { "Reminder created for \(title) in \($0) seconds." } ?? "Reminder created: \(title)."
+        case .alarm(let seconds):
+            guard seconds > 0 else { throw Newtv1Failure("Specify an alarm duration, such as “ten minutes”.") }
+            let script = "tell application \"Calendar\"\nset targetCalendar to first calendar\nset startAt to (current date) + \(seconds)\nset alarmEvent to make new event at end of events of targetCalendar with properties {summary:\"Newtv1 alarm\", start date:startAt, end date:(startAt + 60)}\ntell alarmEvent to make new display alarm at end of display alarms with properties {trigger interval:0}\nend tell"
+            _ = try await runner.run("/usr/bin/osascript", ["-e", script])
+            return "Alarm scheduled in \(seconds) seconds."
+        case .message(let recipient, let body):
+            let script = "tell application \"Messages\"\nset targetService to first service whose service type is iMessage\nset targetBuddy to buddy \(appleScriptString(recipient)) of targetService\nsend \(appleScriptString(body)) to targetBuddy\nend tell"
+            _ = try await runner.run("/usr/bin/osascript", ["-e", script])
+            return "Message sent to \(recipient)."
+        case .call(let recipient, let video):
+            let scheme = video ? "facetime" : "tel"
+            let encoded = recipient.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? recipient
+            guard let url = URL(string: "\(scheme):\(encoded)"), NSWorkspace.shared.open(url) else { throw Newtv1Failure("Could not start the call for \(recipient).") }
+            return "Started \(video ? "FaceTime" : "phone") call with \(recipient)."
+        case .media(let command):
+            return try await performMedia(command)
         case .reveal(let raw):
             let aliases: [String: String] = ["downloads": "~/Downloads", "desktop": "~/Desktop", "documents": "~/Documents", "home": "~"]
             let path = NSString(string: aliases[raw.lowercased()] ?? raw).expandingTildeInPath
@@ -273,6 +295,45 @@ final class Automation {
         case .system(let command): return try await system.perform(command, runner: runner)
         }
         return action.summary
+    }
+
+    private func appleScriptString(_ value: String) -> String {
+        "\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"").replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " ") + "\""
+    }
+
+    private func performMedia(_ command: MediaAction) async throws -> String {
+        if case .playQuery(let query) = command {
+            let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? query
+            guard let url = URL(string: "spotify:search:\(encoded)"), NSWorkspace.shared.open(url) else { throw Newtv1Failure("Could not open a media search for \(query).") }
+            return "Opened media search for \(query)."
+        }
+        let operation: String
+        switch command {
+        case .play: operation = "play"
+        case .pause: operation = "pause"
+        case .stop: operation = "stop"
+        case .shuffle: operation = "shuffle"
+        case .repeatTrack: operation = "repeat"
+        case .next: operation = "next track"
+        case .previous: operation = "previous track"
+        case .playQuery: operation = "play"
+        }
+        let musicOperation: String
+        let spotifyOperation: String
+        if operation == "shuffle" {
+            musicOperation = "set shuffle enabled to not shuffle enabled"
+            spotifyOperation = "set shuffling to not shuffling"
+        } else if operation == "repeat" {
+            musicOperation = "set song repeat to not song repeat"
+            spotifyOperation = "set repeating to not repeating"
+        } else {
+            musicOperation = operation
+            spotifyOperation = operation
+        }
+        let script = "tell application \"System Events\"\nset runningNames to name of every process\nif runningNames contains \"Music\" then\n tell application \"Music\" to \(musicOperation)\n return \"Music\"\nelse if runningNames contains \"Spotify\" then\n tell application \"Spotify\" to \(spotifyOperation)\n return \"Spotify\"\nelse\n return \"none\"\nend if\nend tell"
+        let player = try await runner.run("/usr/bin/osascript", ["-e", script])
+        guard player != "none" else { throw Newtv1Failure("No supported media player is currently running.") }
+        return "Sent \(command.summary.lowercased()) to \(player)."
     }
 
     func controlObservation() throws -> String {

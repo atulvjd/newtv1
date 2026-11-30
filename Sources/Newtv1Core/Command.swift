@@ -1,16 +1,36 @@
 import Foundation
 
+public enum MediaAction: Equatable, Sendable, Codable {
+    case play, pause, stop, shuffle, repeatTrack, next, previous
+    case playQuery(String)
+    public var summary: String {
+        switch self {
+        case .play: return "Play media"
+        case .pause: return "Pause media"
+        case .stop: return "Stop media"
+        case .shuffle: return "Toggle media shuffle"
+        case .repeatTrack: return "Toggle media repeat"
+        case .next: return "Next media track"
+        case .previous: return "Previous media track"
+        case .playQuery(let query): return "Play “\(query)”"
+        }
+    }
+}
+
 public enum Action: Equatable, Sendable, Codable {
     case openApp(String), quitApp(String), openURL(String), search(String)
     case typeText(String), shortcut(String), click(String), clickNumber(Int)
     case showNumbers, hideNumbers, scroll(String, Int), window(String)
     case volume(Int), mute(Bool), screenshot, lock, sleep, restart, shutdown
+    case reminder(String, Int?), alarm(Int)
+    case message(recipient: String, body: String), call(recipient: String, video: Bool)
+    case media(MediaAction)
     case reveal(String), shell(String), workflow(String), wait(Double)
     case system(SystemCommand)
 
     public var needsConfirmation: Bool {
         switch self {
-        case .quitApp, .shell, .lock, .sleep, .restart, .shutdown: return true
+        case .quitApp, .shell, .lock, .sleep, .restart, .shutdown, .reminder, .alarm, .message, .call: return true
         case .system(let command): return command.needsConfirmation
         default: return false
         }
@@ -45,6 +65,11 @@ public enum Action: Equatable, Sendable, Codable {
         case .sleep: return "Put Mac to sleep"
         case .restart: return "Restart Mac"
         case .shutdown: return "Shut down Mac"
+        case .reminder(let title, let seconds): return seconds.map { "Remind: \(title) in \($0) seconds" } ?? "Remind: \(title)"
+        case .alarm(let seconds): return "Set an alarm in \(seconds) seconds"
+        case .message(let recipient, let body): return "Message \(recipient): “\(body)”"
+        case .call(let recipient, let video): return "Start \(video ? "FaceTime" : "phone") call with \(recipient)"
+        case .media(let command): return command.summary
         case .reveal(let path): return "Reveal \(path) in Finder"
         case .shell(let command): return "Run shell: \(command)"
         case .workflow(let name): return "Run workflow “\(name)”"
@@ -117,6 +142,13 @@ public struct CommandParser {
         case "sleep", "sleep my mac", "put my mac to sleep", "put computer to sleep": return .sleep
         case "restart", "restart my mac", "restart computer": return .restart
         case "shut down", "shutdown", "shut down my mac", "turn off my mac", "turn off computer": return .shutdown
+        case "play", "play music", "resume music", "resume playback": return .media(.play)
+        case "pause", "pause music", "pause playback": return .media(.pause)
+        case "stop music", "stop playback": return .media(.stop)
+        case "shuffle", "shuffle music": return .media(.shuffle)
+        case "repeat", "repeat track", "loop track": return .media(.repeatTrack)
+        case "skip song", "skip media": return .media(.next)
+        case "last song", "previous media": return .media(.previous)
         case "open settings", "open system settings", "system settings", "settings": return .openApp("System Settings")
         case "open downloads", "show downloads", "open download folder": return .reveal("downloads")
         case "open documents", "show documents", "open document folder": return .reveal("documents")
@@ -162,6 +194,20 @@ public struct CommandParser {
         }
         // This must be checked before the generic “open <app>” rule below.
         if let value = argument("open folder ") { return .reveal(value) }
+        if let value = argument("play song ") { return .media(.playQuery(value)) }
+        if let value = argument("play music ") { return .media(.playQuery(value)) }
+        if let value = argument("play ") { return .media(.playQuery(value)) }
+        if let value = argument("remind me to ") { return Self.parseReminder(value) }
+        if let value = argument("set a reminder to ") { return Self.parseReminder(value) }
+        if let value = argument("set reminder ") { return Self.parseReminder(value) }
+        if let value = argument("set an alarm for ") { return try Self.parseAlarm(value) }
+        if let value = argument("set alarm for ") { return try Self.parseAlarm(value) }
+        if let value = argument("wake me in ") { return try Self.parseAlarm(value) }
+        if let value = argument("send message to ") { return try Self.parseMessage(value) }
+        if let value = argument("message ") { return try Self.parseMessage(value) }
+        if let value = argument("facetime ") { return .call(recipient: value, video: true) }
+        if let value = argument("video call ") { return .call(recipient: value, video: true) }
+        if let value = argument("call ") { return .call(recipient: value, video: false) }
         for prefix in ["open ", "launch ", "switch to "] {
             if let value = argument(prefix) {
                 if value.contains("://") || (value.contains(".") && !value.contains(" ") && !value.lowercased().hasSuffix(".app")) {
@@ -222,6 +268,43 @@ public struct CommandParser {
         if parts.count == 2, let tens = words[parts[0]], let units = words[parts[1]], tens >= 20, tens < 100, tens % 10 == 0, (1...9).contains(units) { return tens + units }
         if clean == "one hundred" { return 100 }
         return nil
+    }
+
+    private static func duration(_ value: String) -> Int? {
+        let normalized = value.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = normalized.split(separator: " ").map(String.init)
+        guard parts.count >= 2, let amount = number(parts[0]), amount > 0 else { return nil }
+        if parts[1].hasPrefix("second") { return amount }
+        if parts[1].hasPrefix("minute") { return amount * 60 }
+        if parts[1].hasPrefix("hour") { return amount * 3600 }
+        return nil
+    }
+
+    private static func parseReminder(_ value: String) -> Action {
+        let lower = value.lowercased()
+        for marker in [" in ", " after "] {
+            if let range = lower.range(of: marker), let seconds = duration(String(value[range.upperBound...])) {
+                let title = String(value[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                return .reminder(title, seconds)
+            }
+        }
+        return .reminder(value.trimmingCharacters(in: .whitespacesAndNewlines), nil)
+    }
+
+    private static func parseAlarm(_ value: String) throws -> Action {
+        guard let seconds = duration(value) else { throw CommandError.invalid("Try “set an alarm for ten minutes”.") }
+        return .alarm(seconds)
+    }
+
+    private static func parseMessage(_ value: String) throws -> Action {
+        let lower = value.lowercased()
+        guard let marker = lower.range(of: " saying ") ?? lower.range(of: " that says ") else {
+            throw CommandError.invalid("Try “send message to Alex saying I’m on my way”.")
+        }
+        let recipient = String(value[..<marker.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = String(value[marker.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !recipient.isEmpty, !body.isEmpty else { throw CommandError.invalid("A message needs a recipient and text.") }
+        return .message(recipient: recipient, body: body)
     }
 }
 
