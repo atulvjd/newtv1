@@ -92,6 +92,17 @@ final class CommandTests {
         XCTAssertEqual(try parser.parse("open folder ~/Documents").actions, [.reveal("~/Documents")])
     }
 
+    func testRemindersMessagesCallsAndMedia() throws {
+        XCTAssertEqual(try parser.parse("remind me to call Dad in ten minutes").actions, [.reminder("call Dad", 600)])
+        XCTAssertEqual(try parser.parse("set an alarm for two hours").actions, [.alarm(7200)])
+        XCTAssertEqual(try parser.parse("send message to Alex saying I am on my way").actions, [.message(recipient: "Alex", body: "I am on my way")])
+        XCTAssertEqual(try parser.parse("facetime Priya").actions, [.call(recipient: "Priya", video: true)])
+        XCTAssertEqual(try parser.parse("shuffle music").actions, [.media(.shuffle)])
+        XCTAssertEqual(try parser.parse("play song Midnight City").actions, [.media(.playQuery("Midnight City"))])
+        XCTAssertThrowsError(try parser.parse("set an alarm for later"))
+        XCTAssertThrowsError(try parser.parse("send message to Alex"))
+    }
+
     func testShortcutAndScroll() throws {
         XCTAssertEqual(try parser.parse("press command shift s").actions, [.shortcut("command shift s")])
         XCTAssertEqual(try parser.parse("scroll up three").actions, [.scroll("up", 3)])
@@ -1181,6 +1192,7 @@ struct CoreChecks {
             ("URLs and apps", suite.testURLsAndApps),
             ("risk classification", suite.testRiskClassification),
             ("Siri-style power and folder phrases", suite.testSiriStylePowerAndFolderPhrases),
+            ("reminders messages calls and media", suite.testRemindersMessagesCallsAndMedia),
             ("shortcuts and scrolling", suite.testShortcutAndScroll),
             ("workflow expansion", suite.testWorkflowExpansion),
             ("nested risk propagation", suite.testWorkflowRiskCannotBeHidden),
