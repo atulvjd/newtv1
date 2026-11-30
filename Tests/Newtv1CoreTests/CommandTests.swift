@@ -31,6 +31,40 @@ private func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, 
 final class CommandTests {
     let parser = CommandParser()
 
+    func testCalendarAlerts() throws {
+        let iso = ISO8601DateFormatter()
+        let now = iso.date(from: "2026-11-30T10:00:00Z")!
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        guard case .create(let tomorrow)? = try AlertCommand.parse("remind me tomorrow at 7 am to call Dad", now: now, calendar: calendar) else { throw CommandError.invalid("Expected dated reminder") }
+        XCTAssertEqual(tomorrow.date, iso.date(from: "2026-12-01T07:00:00Z")!)
+        XCTAssertEqual(tomorrow.title, "call Dad")
+        XCTAssertEqual(tomorrow.repetition, .once)
+        XCTAssertEqual(try AlertCommand.parse("remind me to call Dad tomorrow at seven am", now: now, calendar: calendar), .create(tomorrow))
+        guard case .create(let daily)? = try AlertCommand.parse("remind me every day at 6:30 pm to exercise", now: now, calendar: calendar) else { throw CommandError.invalid("Expected daily alert") }
+        XCTAssertEqual(daily.repetition, .daily)
+        XCTAssertEqual(daily.date, iso.date(from: "2026-11-30T18:30:00Z")!)
+        let saturday = iso.date(from: "2026-12-05T10:00:00Z")!
+        guard case .create(let weekdays)? = try AlertCommand.parse("remind me every weekday at 9 am to work", now: saturday, calendar: calendar) else { throw CommandError.invalid("Expected weekday alert") }
+        XCTAssertEqual(weekdays.date, iso.date(from: "2026-12-07T09:00:00Z")!)
+        XCTAssertEqual(weekdays.next(after: iso.date(from: "2026-12-11T10:00:00Z")!), iso.date(from: "2026-12-14T09:00:00Z")!)
+        XCTAssertEqual(try AlertCommand.parse("snooze reminder Tea for ten minutes", now: now), .snooze("Tea", 10))
+        XCTAssertEqual(try AlertCommand.parse("cancel alert Tea", now: now), .cancel("Tea"))
+        for text in ["remind me today at 7 am to call Dad", "remind me tomorrow at 25:00 to work", "remind me tomorrow at 13 pm to work", "snooze alert Tea for zero minutes"] {
+            XCTAssertThrowsError(try AlertCommand.parse(text, now: now, calendar: calendar), text)
+        }
+        XCTAssertThrowsError(try parser.parse("remind me to work in zero minutes"))
+        let literal = try parser.parse("remind me tomorrow at 7 am to drink tea then coffee")
+        XCTAssertEqual(literal.actions.count, 1)
+        XCTAssertTrue(literal.needsConfirmation)
+        XCTAssertFalse(literal.requiresAccessibility)
+        XCTAssertFalse(RoutineExecutionPolicy.supportsAutomatic(literal.actions))
+        XCTAssertEqual(try JSONDecoder().decode([Action].self, from: JSONEncoder().encode(literal.actions)), literal.actions)
+        XCTAssertFalse(try parser.parse("show alerts").needsConfirmation)
+        XCTAssertTrue(try parser.parse("cancel alert Tea").needsConfirmation)
+        let dst = AlertSchedule(title: "Morning", date: iso.date(from: "2027-03-13T14:00:00Z")!, repetition: .daily, timeZone: "America/New_York")
+        XCTAssertEqual(dst.next(after: iso.date(from: "2027-03-13T15:00:00Z")!), iso.date(from: "2027-03-14T13:00:00Z")!)
+    }
+
     func testChainedCommands() throws {
         XCTAssertEqual(try parser.parse("open Safari then left half").actions, [.openApp("Safari"), .window("left")])
         XCTAssertEqual(try parser.parse("OPEN Notes THEN RIGHT HALF").actions, [.openApp("Notes"), .window("right")])
@@ -1204,6 +1238,7 @@ struct CoreChecks {
         let suite = CommandTests()
         let cases: [(String, () throws -> Void)] = [
             ("single app session exclusion and release", suite.testSingleAppSession),
+            ("calendar alerts, recurrence, DST, literal titles and review", suite.testCalendarAlerts),
             ("chained commands", suite.testChainedCommands),
             ("literal text boundaries", suite.testLiteralTextCannotBecomeActions),
             ("Unicode preservation", suite.testPreservesCaseAndUnicode),

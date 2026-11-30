@@ -23,6 +23,7 @@ public enum Action: Equatable, Sendable, Codable {
     case showNumbers, hideNumbers, scroll(String, Int), window(String)
     case volume(Int), mute(Bool), screenshot, lock, sleep, restart, shutdown
     case reminder(String, Int?), alarm(Int)
+    case alert(AlertCommand)
     case message(recipient: String, body: String), call(recipient: String, video: Bool)
     case media(MediaAction)
     case findFiles(String)
@@ -35,6 +36,7 @@ public enum Action: Equatable, Sendable, Codable {
         switch self {
         case .quitApp, .shell, .lock, .sleep, .restart, .shutdown, .reminder, .alarm, .message, .call, .workspace, .file: return true
         case .system(let command): return command.needsConfirmation
+        case .alert(let command): if case .show = command { return false }; return true
         default: return false
         }
     }
@@ -70,6 +72,7 @@ public enum Action: Equatable, Sendable, Codable {
         case .shutdown: return "Shut down Mac"
         case .reminder(let title, let seconds): return seconds.map { "Remind: \(title) in \($0) seconds" } ?? "Remind: \(title)"
         case .alarm(let seconds): return "Set an alarm in \(seconds) seconds"
+        case .alert(let command): return command.summary
         case .message(let recipient, let body): return "Message \(recipient): “\(body)”"
         case .call(let recipient, let video): return "Start \(video ? "FaceTime" : "phone") call with \(recipient)"
         case .media(let command): return command.summary
@@ -121,8 +124,9 @@ public struct CommandParser {
         var remaining = text
         while true {
             let literal = ["type ", "write ", "dictate ", "shell ", "search for ", "search ", "message ", "send message to ", "remind me to ", "set a reminder to ", "set reminder ", "find file", "copy file ", "move file ", "rename file ", "trash file ", "play song ", "play music "].contains { remaining.lowercased().hasPrefix($0) }
-            if !literal, remaining.lowercased().hasSuffix(" then") { throw CommandError.invalid("Add a command after “then”.") }
-            if !literal, let separator = remaining.range(of: " then ", options: .caseInsensitive) {
+            let alertLiteral = ["remind me ", "cancel alert ", "cancel reminder ", "cancel alarm ", "snooze alert ", "snooze reminder ", "snooze alarm "].contains(where: remaining.lowercased().hasPrefix)
+            if !literal, !alertLiteral, remaining.lowercased().hasSuffix(" then") { throw CommandError.invalid("Add a command after “then”.") }
+            if !literal, !alertLiteral, let separator = remaining.range(of: " then ", options: .caseInsensitive) {
                 pieces.append(String(remaining[..<separator.lowerBound]))
                 remaining = String(remaining[separator.upperBound...]).trimmingCharacters(in: .whitespaces)
             } else { pieces.append(remaining); break }
@@ -195,6 +199,7 @@ public struct CommandParser {
         default: break
         }
         if let command = try SystemCommand.parse(text) { return .system(command) }
+        if let command = try AlertCommand.parse(text) { return .alert(command) }
         if let operation = try FileAction.parse(text) { return .file(operation) }
         for prefix in ["type ", "write ", "dictate "] {
             if let value = argument(prefix) { return .typeText(value) }
@@ -214,9 +219,9 @@ public struct CommandParser {
         if let value = argument("play song ") { return .media(.playQuery(value)) }
         if let value = argument("play music ") { return .media(.playQuery(value)) }
         if let value = argument("play ") { return .media(.playQuery(value)) }
-        if let value = argument("remind me to ") { return Self.parseReminder(value) }
-        if let value = argument("set a reminder to ") { return Self.parseReminder(value) }
-        if let value = argument("set reminder ") { return Self.parseReminder(value) }
+        if let value = argument("remind me to ") { return try Self.parseReminder(value) }
+        if let value = argument("set a reminder to ") { return try Self.parseReminder(value) }
+        if let value = argument("set reminder ") { return try Self.parseReminder(value) }
         if let value = argument("set an alarm for ") { return try Self.parseAlarm(value) }
         if let value = argument("set alarm for ") { return try Self.parseAlarm(value) }
         if let value = argument("wake me in ") { return try Self.parseAlarm(value) }
@@ -299,13 +304,16 @@ public struct CommandParser {
         return seconds
     }
 
-    private static func parseReminder(_ value: String) -> Action {
+    private static func parseReminder(_ value: String) throws -> Action {
         let lower = value.lowercased()
         for marker in [" in ", " after "] {
             if let range = lower.range(of: marker), let seconds = duration(String(value[range.upperBound...])) {
                 let title = String(value[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
                 return .reminder(title, seconds)
             }
+        }
+        if value.range(of: #"\b(in|after)\s+.*\b(seconds?|minutes?|hours?)\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            throw CommandError.invalid("Use a positive duration up to one year, such as “in ten minutes”.")
         }
         return .reminder(value.trimmingCharacters(in: .whitespacesAndNewlines), nil)
     }
