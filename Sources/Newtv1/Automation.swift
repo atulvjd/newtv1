@@ -82,6 +82,11 @@ struct ControlTarget: Identifiable {
 
 @MainActor
 final class Automation {
+    private struct SavedWindow: Codable {
+        let bundleID: String
+        let displayID: UInt32
+        let bounds: CGRect
+    }
     var targetApp: NSRunningApplication?
     private(set) var targets: [ControlTarget] = []
     private var numberedPID: pid_t?
@@ -282,6 +287,21 @@ final class Automation {
             return "Started \(video ? "FaceTime" : "phone") call with \(recipient)."
         case .media(let command):
             return try await performMedia(command)
+        case .workspace(let name, let restore):
+            return try windowWorkspace(name: name, restore: restore)
+        case .file(let action):
+            return try await Task.detached(priority: .userInitiated) { try Self.performFileAction(action) }.value
+        case .findFiles(let query):
+            guard query.count <= 200, !query.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
+                throw Newtv1Failure("Use a filename of up to 200 characters.")
+            }
+            // Pass the predicate as one process argument; never interpolate a shell command.
+            let escaped = query.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"").replacingOccurrences(of: "*", with: "\\*").replacingOccurrences(of: "?", with: "\\?")
+            let output = try await runner.run("/usr/bin/mdfind", ["-onlyin", NSHomeDirectory(), "kMDItemFSName == \"*\(escaped)*\"cd"], timeout: 10)
+            let urls = output.components(separatedBy: .newlines).filter { !$0.isEmpty }.prefix(20).map { URL(fileURLWithPath: $0) }
+            guard !urls.isEmpty else { return "No indexed files matched “\(query)”. Spotlight may still be indexing this Mac." }
+            NSWorkspace.shared.activateFileViewerSelecting(urls)
+            return "Found \(urls.count) indexed files matching “\(query)”; revealed results in Finder."
         case .reveal(let raw):
             let aliases: [String: String] = ["downloads": "~/Downloads", "desktop": "~/Desktop", "documents": "~/Documents", "home": "~"]
             let path = NSString(string: aliases[raw.lowercased()] ?? raw).expandingTildeInPath
@@ -299,6 +319,71 @@ final class Automation {
 
     private func appleScriptString(_ value: String) -> String {
         "\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"").replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " ") + "\""
+    }
+
+    nonisolated private static func performFileAction(_ action: FileAction) throws -> String {
+        let manager = FileManager.default
+        let source = URL(fileURLWithPath: action.source)
+        guard manager.fileExists(atPath: source.path) else { throw Newtv1Failure("The source no longer exists: \(source.path)") }
+        if action.operation == .trash {
+            try manager.trashItem(at: source, resultingItemURL: nil)
+            return "Moved \(source.lastPathComponent) to Trash. You can restore it in Finder."
+        }
+        guard let path = action.destination else { throw Newtv1Failure("A destination is required.") }
+        let destination = URL(fileURLWithPath: path)
+        guard !manager.fileExists(atPath: path) else { throw Newtv1Failure("The destination exists. Choose a new name; no file was overwritten.") }
+        if action.operation == .copy { try manager.copyItem(at: source, to: destination) }
+        else { try manager.moveItem(at: source, to: destination) }
+        guard manager.fileExists(atPath: path) else { throw Newtv1Failure("The destination could not be verified. Inspect Finder before retrying.") }
+        return action.summary + ". Verified destination exists."
+    }
+
+    private func windowWorkspace(name: String, restore: Bool) throws -> String {
+        try requireAccessibility()
+        let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty, key.count <= 80 else { throw Newtv1Failure("Use a workspace name of 1–80 characters.") }
+        var layouts = UserDefaults.standard.data(forKey: "windowWorkspaces").flatMap { try? JSONDecoder().decode([String: [SavedWindow]].self, from: $0) } ?? [:]
+        let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
+        if restore {
+            guard let windows = layouts[key] else { throw Newtv1Failure("No saved workspace named “\(name)”.") }
+            var restored = 0
+            for saved in windows {
+                guard let app = running.first(where: { $0.bundleIdentifier == saved.bundleID }) else { continue }
+                let element = AXUIElementCreateApplication(app.processIdentifier)
+                AXUIElementSetMessagingTimeout(element, 0.5)
+                guard let list = attribute(element, kAXWindowsAttribute) as? [AXUIElement], let window = list.first else { continue }
+                let screen = NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == saved.displayID } ?? NSScreen.main
+                guard let screen else { continue }
+                let top = NSScreen.screens.first?.frame.maxY ?? 0
+                let cocoa = CGRect(x: saved.bounds.minX, y: top - saved.bounds.maxY, width: saved.bounds.width, height: saved.bounds.height)
+                let visible = screen.visibleFrame
+                let size = CGSize(width: min(cocoa.width, visible.width), height: min(cocoa.height, visible.height))
+                var point = CGPoint(x: min(max(cocoa.minX, visible.minX), visible.maxX - size.width), y: top - min(max(cocoa.minY, visible.minY), visible.maxY - size.height) - size.height)
+                var newSize = size
+                guard let p = AXValueCreate(.cgPoint, &point), let s = AXValueCreate(.cgSize, &newSize) else { continue }
+                let moved = AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, p)
+                let resized = AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, s)
+                if moved == .success, resized == .success { restored += 1 }
+            }
+            return "Applied \(restored)/\(windows.count) saved app window layouts. Closed apps are skipped; inspect app-specific size restrictions."
+        }
+        guard layouts[key] != nil || layouts.count < 20 else { throw Newtv1Failure("Keep up to 20 saved workspaces.") }
+        let top = NSScreen.screens.first?.frame.maxY ?? 0
+        let windows = running.prefix(50).compactMap { app -> SavedWindow? in
+            let element = AXUIElementCreateApplication(app.processIdentifier)
+            AXUIElementSetMessagingTimeout(element, 0.5)
+            guard let bundleID = app.bundleIdentifier,
+                  let list = attribute(element, kAXWindowsAttribute) as? [AXUIElement],
+                  let window = list.first, let rect = frame(window), rect.width > 0, rect.height > 0 else { return nil }
+            let center = CGPoint(x: rect.midX, y: top - rect.midY)
+            guard let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }),
+                  let displayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value else { return nil }
+            return SavedWindow(bundleID: bundleID, displayID: displayID, bounds: rect)
+        }
+        guard !windows.isEmpty else { throw Newtv1Failure("No accessible app windows to save.") }
+        layouts[key] = windows
+        UserDefaults.standard.set(try JSONEncoder().encode(layouts), forKey: "windowWorkspaces")
+        return "Saved one window per app for \(windows.count) apps in “\(name)”. Window titles and contents are excluded."
     }
 
     private func performMedia(_ command: MediaAction) async throws -> String {
@@ -324,16 +409,23 @@ final class Automation {
             musicOperation = "set shuffle enabled to not shuffle enabled"
             spotifyOperation = "set shuffling to not shuffling"
         } else if operation == "repeat" {
-            musicOperation = "set song repeat to not song repeat"
+            musicOperation = "if song repeat is off then\nset song repeat to one\nelse\nset song repeat to off\nend if"
             spotifyOperation = "set repeating to not repeating"
         } else {
             musicOperation = operation
-            spotifyOperation = operation
+            spotifyOperation = operation == "stop" ? "pause" : operation
         }
-        let script = "tell application \"System Events\"\nset runningNames to name of every process\nif runningNames contains \"Music\" then\n tell application \"Music\" to \(musicOperation)\n return \"Music\"\nelse if runningNames contains \"Spotify\" then\n tell application \"Spotify\" to \(spotifyOperation)\n return \"Spotify\"\nelse\n return \"none\"\nend if\nend tell"
-        let player = try await runner.run("/usr/bin/osascript", ["-e", script])
-        guard player != "none" else { throw Newtv1Failure("No supported media player is currently running.") }
-        return "Sent \(command.summary.lowercased()) to \(player)."
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        let players = [("com.apple.Music", "Music", musicOperation), ("com.spotify.client", "Spotify", spotifyOperation)].filter { running.contains($0.0) }
+        guard let first = players.first else { throw Newtv1Failure("Play something in Music or Spotify first.") }
+        var selected = first
+        for player in players {
+            let state = try await runner.run("/usr/bin/osascript", ["-e", "with timeout of 3 seconds\ntell application id \"\(player.0)\" to return player state as text\nend timeout"], timeout: 5)
+            if state == "playing" { selected = player; break }
+        }
+        let script = "with timeout of 3 seconds\ntell application id \"\(selected.0)\"\n\(selected.2)\nend tell\nend timeout"
+        _ = try await runner.run("/usr/bin/osascript", ["-e", script], timeout: 5)
+        return "Sent \(command.summary.lowercased()) to \(selected.1)."
     }
 
     func controlObservation() throws -> String {
@@ -486,8 +578,15 @@ final class Automation {
         let top = NSScreen.screens.first?.frame.maxY ?? 0
         let cocoaCenter = CGPoint(x: current.midX, y: top - current.midY)
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(cocoaCenter) }) ?? NSScreen.main else { throw Newtv1Failure("No display found.") }
-        let bounds = screen.visibleFrame
-        guard let rect = WindowPlacement.frame(position, visible: bounds, currentSize: current.size) else { throw Newtv1Failure("Unsupported window placement.") }
+        var targetScreen = screen
+        let changingDisplay = position == "nextDisplay" || position == "previousDisplay"
+        if changingDisplay {
+            let screens = NSScreen.screens.sorted { $0.frame.minX == $1.frame.minX ? $0.frame.minY < $1.frame.minY : $0.frame.minX < $1.frame.minX }
+            guard screens.count > 1, let index = screens.firstIndex(of: screen) else { throw Newtv1Failure("Connect another display before moving this window.") }
+            targetScreen = screens[(index + (position == "nextDisplay" ? 1 : screens.count - 1)) % screens.count]
+        }
+        let bounds = targetScreen.visibleFrame
+        guard let rect = WindowPlacement.frame(changingDisplay ? "center" : position, visible: bounds, currentSize: current.size) else { throw Newtv1Failure("Unsupported window placement.") }
         var point = CGPoint(x: rect.minX, y: top - rect.maxY); var size = rect.size
         guard let p = AXValueCreate(.cgPoint, &point), let s = AXValueCreate(.cgSize, &size) else { throw Newtv1Failure("Cannot calculate window bounds.") }
         let moved = AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, p)

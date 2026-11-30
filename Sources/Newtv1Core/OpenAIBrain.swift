@@ -252,6 +252,7 @@ public final class OpenAIBrain: NSObject, URLSessionTaskDelegate {
         volume 0-100, mute, unmute, take a screenshot, reveal PATH, lock screen, sleep my mac,
         wait SECONDS (0-30), run WORKFLOW_NAME.
         Additional system commands: \(SystemCommand.plannerCommands).
+        Workspace commands: \(CommandParser.workspaceCommands)
         Never generate shell commands. You cannot see the screen or inspect files. Never invent target numbers or labels.
         Never infer recipients or send communications. If missing details prevent an action, return answer asking for those details.
         For current information or web lookups, return search and a search_query, with no commands.

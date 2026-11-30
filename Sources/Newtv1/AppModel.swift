@@ -470,6 +470,11 @@ final class AppModel: ObservableObject {
     func processCompanionInput(_ text: String) {
         if handleScreenRequest(text) { return }
         let lower = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        // Local commands remain available in Talk mode and take precedence over
+        // the AI routine proposer, including “remind me to …”.
+        if assistantMode != .guide, assistantMode != .dictate, (try? CommandParser().parse(text)) != nil {
+            submit(text); return
+        }
         if lower.hasPrefix("browser ") {
             browserTaskInput = String(text.trimmingCharacters(in: .whitespacesAndNewlines).dropFirst(8))
             openCommandCenter(page: .browser); return

@@ -25,12 +25,15 @@ public enum Action: Equatable, Sendable, Codable {
     case reminder(String, Int?), alarm(Int)
     case message(recipient: String, body: String), call(recipient: String, video: Bool)
     case media(MediaAction)
+    case findFiles(String)
+    case file(FileAction)
+    case workspace(name: String, restore: Bool)
     case reveal(String), shell(String), workflow(String), wait(Double)
     case system(SystemCommand)
 
     public var needsConfirmation: Bool {
         switch self {
-        case .quitApp, .shell, .lock, .sleep, .restart, .shutdown, .reminder, .alarm, .message, .call: return true
+        case .quitApp, .shell, .lock, .sleep, .restart, .shutdown, .reminder, .alarm, .message, .call, .workspace, .file: return true
         case .system(let command): return command.needsConfirmation
         default: return false
         }
@@ -38,7 +41,7 @@ public enum Action: Equatable, Sendable, Codable {
 
     public var requiresAccessibility: Bool {
         switch self {
-        case .typeText, .shortcut, .click, .clickNumber, .showNumbers, .scroll, .window, .lock: return true
+        case .typeText, .shortcut, .click, .clickNumber, .showNumbers, .scroll, .window, .lock, .workspace: return true
         case .system(let command): return command.requiresAccessibility
         default: return false
         }
@@ -70,6 +73,9 @@ public enum Action: Equatable, Sendable, Codable {
         case .message(let recipient, let body): return "Message \(recipient): “\(body)”"
         case .call(let recipient, let video): return "Start \(video ? "FaceTime" : "phone") call with \(recipient)"
         case .media(let command): return command.summary
+        case .findFiles(let query): return "Find files named “\(query)” in Spotlight"
+        case .file(let operation): return operation.summary
+        case .workspace(let name, let restore): return "\(restore ? "Restore" : "Save") window layout “\(name)”"
         case .reveal(let path): return "Reveal \(path) in Finder"
         case .shell(let command): return "Run shell: \(command)"
         case .workflow(let name): return "Run workflow “\(name)”"
@@ -105,6 +111,7 @@ public enum CommandError: LocalizedError {
 
 public struct CommandParser {
     public init() {}
+    public static let workspaceCommands = "find files named QUERY, move window to next display, move window to previous display, next space, previous space, save workspace NAME, restore workspace NAME. File search only reveals local Spotlight filename matches. Workspace layouts save one window per app and restore currently running apps."
 
     public func parse(_ input: String) throws -> CommandPlan {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -113,7 +120,7 @@ public struct CommandParser {
         var pieces: [String] = []
         var remaining = text
         while true {
-            let literal = ["type ", "write ", "dictate ", "shell ", "search for ", "search "].contains { remaining.lowercased().hasPrefix($0) }
+            let literal = ["type ", "write ", "dictate ", "shell ", "search for ", "search ", "message ", "send message to ", "remind me to ", "set a reminder to ", "set reminder ", "find file", "copy file ", "move file ", "rename file ", "trash file ", "play song ", "play music "].contains { remaining.lowercased().hasPrefix($0) }
             if !literal, remaining.lowercased().hasSuffix(" then") { throw CommandError.invalid("Add a command after “then”.") }
             if !literal, let separator = remaining.range(of: " then ", options: .caseInsensitive) {
                 pieces.append(String(remaining[..<separator.lowerBound]))
@@ -154,6 +161,10 @@ public struct CommandParser {
         case "open documents", "show documents", "open document folder": return .reveal("documents")
         case "open desktop", "show desktop folder": return .reveal("desktop")
         case "open home folder", "show home folder": return .reveal("home")
+        case "move window to next display", "move window to next monitor", "next display": return .window("nextDisplay")
+        case "move window to previous display", "move window to previous monitor", "previous display": return .window("previousDisplay")
+        case "next space", "next desktop": return .shortcut("control right")
+        case "previous space", "previous desktop": return .shortcut("control left")
         case "maximize", "maximize window", "fill screen": return .window("maximize")
         case "center window": return .window("center")
         case "minimize", "minimize window": return .window("minimize")
@@ -184,6 +195,7 @@ public struct CommandParser {
         default: break
         }
         if let command = try SystemCommand.parse(text) { return .system(command) }
+        if let operation = try FileAction.parse(text) { return .file(operation) }
         for prefix in ["type ", "write ", "dictate "] {
             if let value = argument(prefix) { return .typeText(value) }
         }
@@ -194,6 +206,11 @@ public struct CommandParser {
         }
         // This must be checked before the generic “open <app>” rule below.
         if let value = argument("open folder ") { return .reveal(value) }
+        if let value = argument("save workspace ") { return .workspace(name: value, restore: false) }
+        if let value = argument("restore workspace ") { return .workspace(name: value, restore: true) }
+        for prefix in ["find files named ", "find file ", "find files "] {
+            if let value = argument(prefix) { return .findFiles(value) }
+        }
         if let value = argument("play song ") { return .media(.playQuery(value)) }
         if let value = argument("play music ") { return .media(.playQuery(value)) }
         if let value = argument("play ") { return .media(.playQuery(value)) }
@@ -273,11 +290,13 @@ public struct CommandParser {
     private static func duration(_ value: String) -> Int? {
         let normalized = value.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         let parts = normalized.split(separator: " ").map(String.init)
-        guard parts.count >= 2, let amount = number(parts[0]), amount > 0 else { return nil }
-        if parts[1].hasPrefix("second") { return amount }
-        if parts[1].hasPrefix("minute") { return amount * 60 }
-        if parts[1].hasPrefix("hour") { return amount * 3600 }
-        return nil
+        guard parts.count >= 2, let unit = parts.last,
+              let amount = number(parts.dropLast().joined(separator: " ")), amount > 0 else { return nil }
+        let multiplier: Int
+        switch unit { case "second", "seconds": multiplier = 1; case "minute", "minutes": multiplier = 60; case "hour", "hours": multiplier = 3600; default: return nil }
+        let (seconds, overflow) = amount.multipliedReportingOverflow(by: multiplier)
+        guard !overflow, seconds <= 31_536_000 else { return nil }
+        return seconds
     }
 
     private static func parseReminder(_ value: String) -> Action {
