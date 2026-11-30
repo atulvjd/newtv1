@@ -105,7 +105,7 @@ Open **Notch Studio** in the command-center sidebar, use the sliders button in t
 - **Motion:** the status point breathes gently at rest, sends out audio-responsive ripples while listening, and shows orbiting trails while working. The command-center orb uses the same visual language. The notch expands over 420 ms and closes over 260 ms, with its native window and contents resizing together; interrupted transitions continue from their current frame. Turn motion off in Behavior, or use macOS Reduce Motion for a static indicator and immediate resizing. Appearance includes a status-motion preview that needs no microphone or API access.
 - **Profiles:** export or import versioned JSON through the Profiles menu. Profiles include notch appearance, layout, behavior, sections, and custom button commands. They exclude API keys, scratchpad notes, saved workflows, and question history. Review imported button commands in Modules before using them. Profiles are limited to 128 KB and imported values are normalized to valid bounds.
 
-The Timer section offers 5-, 15-, and 25-minute timers with cancellation and a completion indicator. Timers are session-only, use wall-clock time, and do not keep the Mac awake; completion is noticed after wake if the Mac sleeps. The Clock follows your Mac's local time. Scratchpad text is edited in **Notch Studio → Modules** and autosaved locally; the notch displays it without taking keyboard focus from your active app.
+The Timer section offers 5-, 15-, and 25-minute timers with cancellation and a completion indicator. Timers are session-only, use wall-clock time, and do not keep the Mac awake; completion is noticed after wake if the Mac sleeps. Voice reminders are created in the macOS Reminders app, while alarms create a Calendar event with a display alert. Messages and calls always require review before Newtv1 sends or starts them. Media commands target the running Music or Spotify player; `play song …` opens a Spotify search. The Clock follows your Mac's local time. Scratchpad text is edited in **Notch Studio → Modules** and autosaved locally; the notch displays it without taking keyboard focus from your active app.
 
 The modular customization approach takes inspiration from [Vorssaint's Dynamic Island](https://github.com/vorssaint/vorssaint-utils). Newtv1's configuration model, profile format, panel implementation, and editor are original to this project; the external toolkit is not installed or bundled.
 
@@ -175,6 +175,9 @@ Listening starts manually. Single-request capture accepts speech directly, waits
 | Windows | `left half`, `right half`, `top half`, `bottom half`, `maximize window`, `center window`, `minimize window` |
 | Mac | `volume fifty`, `mute`, `unmute`, `take a screenshot`, `lock screen`, `sleep my mac`, `restart my mac`, `shut down` |
 | Settings & files | `open settings`, `open Wi-Fi settings`, `open downloads`, `show documents`, `reveal ~/Documents` |
+| Reminders & alarms | `remind me to call Dad in ten minutes`, `set an alarm for two hours` |
+| Messages & calls | `send message to Alex saying I am on my way`, `facetime Priya`, `call 5551234` |
+| Media | `play`, `pause`, `stop music`, `shuffle music`, `repeat track`, `next song`, `play song Midnight City` |
 | Sequences | `open Safari then left half`, `wait 2 seconds`, `run focus mode` |
 | Shell | `shell pwd` — always requires on-screen approval |
 

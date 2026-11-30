@@ -14,7 +14,7 @@
     <key>LSUIElement</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>Newtv1 listens to your voice commands only while you turn on listening.</string>
     <key>NSSpeechRecognitionUsageDescription</key><string>Newtv1 transcribes your voice to control your Mac. On-device recognition is required unless you explicitly allow Apple network recognition.</string>
-    <key>NSAppleEventsUsageDescription</key><string>Newtv1 uses Apple events for connected Spotify and Apple Music controls, requested volume changes, and requested macOS appearance and Dock settings.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Newtv1 uses Apple events for requested Music, Spotify, Reminders, Calendar, Messages, FaceTime, volume, appearance, and Dock actions.</string>
     <key>NSCameraUsageDescription</key><string>Newtv1 shows a local camera mirror only when you start it. Video is not recorded or uploaded.</string>
     <key>NSCalendarsUsageDescription</key><string>Newtv1 shows upcoming events from calendars you select in the notch.</string>
     <key>NSCalendarsFullAccessUsageDescription</key><string>Newtv1 reads upcoming events from calendars you select. Calendar contents are not sent to AI.</string>
