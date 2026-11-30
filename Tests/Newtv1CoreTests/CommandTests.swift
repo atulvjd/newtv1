@@ -93,6 +93,15 @@ final class CommandTests {
     }
 
     func testRemindersMessagesCallsAndMedia() throws {
+        let copy = try parser.parse("copy file /tmp/newt-source.txt to /tmp/newt-destination.txt")
+        XCTAssertTrue(copy.needsConfirmation)
+        XCTAssertFalse(RoutineExecutionPolicy.supportsAutomatic(copy.actions))
+        XCTAssertEqual(copy.actions, [.file(try FileAction(operation: .copy, source: "/tmp/newt-source.txt", destination: "/tmp/newt-destination.txt"))])
+        XCTAssertThrowsError(try parser.parse("trash file /"))
+        XCTAssertThrowsError(try parser.parse("trash file relative.txt"))
+        XCTAssertThrowsError(try parser.parse("rename file /tmp/a.txt to ../b.txt"))
+        XCTAssertThrowsError(try parser.parse("move file /tmp/a.txt to /tmp/a.txt"))
+        XCTAssertEqual(try JSONDecoder().decode([Action].self, from: JSONEncoder().encode(copy.actions)), copy.actions)
         XCTAssertEqual(try parser.parse("remind me to call Dad in ten minutes").actions, [.reminder("call Dad", 600)])
         XCTAssertEqual(try parser.parse("set an alarm for two hours").actions, [.alarm(7200)])
         XCTAssertEqual(try parser.parse("send message to Alex saying I am on my way").actions, [.message(recipient: "Alex", body: "I am on my way")])
@@ -101,6 +110,19 @@ final class CommandTests {
         XCTAssertEqual(try parser.parse("play song Midnight City").actions, [.media(.playQuery("Midnight City"))])
         XCTAssertThrowsError(try parser.parse("set an alarm for later"))
         XCTAssertThrowsError(try parser.parse("send message to Alex"))
+        XCTAssertEqual(try parser.parse("send message to Alex saying tea then coffee").actions, [.message(recipient: "Alex", body: "tea then coffee")])
+        XCTAssertEqual(try parser.parse("set an alarm for twenty five minutes").actions, [.alarm(1500)])
+        XCTAssertThrowsError(try parser.parse("set an alarm for 9223372036854775807 hours"))
+        XCTAssertThrowsError(try parser.parse("set an alarm for ten minutes ignored"))
+        XCTAssertEqual(try parser.parse("find files named tea then coffee").actions, [.findFiles("tea then coffee")])
+        XCTAssertEqual(try parser.parse("move window to next display").actions, [.window("nextDisplay")])
+        XCTAssertEqual(try parser.parse("previous space").actions, [.shortcut("control left")])
+        let layout = try parser.parse("restore workspace coding")
+        XCTAssertEqual(layout.actions, [.workspace(name: "coding", restore: true)])
+        XCTAssertTrue(layout.needsConfirmation)
+        XCTAssertTrue(layout.requiresAccessibility)
+        XCTAssertFalse(RoutineExecutionPolicy.supportsAutomatic(layout.actions))
+        XCTAssertEqual(try JSONDecoder().decode([Action].self, from: JSONEncoder().encode(layout.actions)), layout.actions)
     }
 
     func testShortcutAndScroll() throws {
