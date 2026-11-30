@@ -2,6 +2,8 @@ import SwiftUI
 import AppKit
 import Newtv1Core
 
+private typealias IslandState<Value> = SwiftUI.State<Value>
+
 struct DynamicIslandView: View {
     @ObservedObject var controller: NotchController
     @ObservedObject var model: AppModel
@@ -15,6 +17,8 @@ struct DynamicIslandView: View {
     private var activities: [NotchSection] { controller.islandActivities }
     private var radius: Double { controller.expanded ? config.cornerRadius : 24 }
     private var surface: NotchConfiguration { var copy = config; copy.cornerRadius = radius; return copy }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var transitionAnimation: Animation? { config.animations && !reduceMotion ? .spring(response: 0.38, dampingFraction: 0.88) : nil }
     private var signal: NewtSignalState { model.error != nil ? .attention : model.busy || model.speechStarting || speech.isTranscribing ? .working : speech.isListening || speaker.speaking ? .listening : .idle }
 
     var body: some View {
@@ -29,13 +33,27 @@ struct DynamicIslandView: View {
                         moduleMenu
                         Button { controller.dismissIsland() } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).frame(width: 25, height: 25).background(.white.opacity(0.08), in: Circle()) }.help("Collapse island · Escape")
                     }.foregroundStyle(.white.opacity(0.8))
+                    if activities.count > 1 {
+                        HStack(spacing: 6) {
+                            ForEach(activities) { item in
+                                Button { controller.focus(item) } label: {
+                                    Label(item.title, systemImage: item.icon)
+                                        .font(.system(size: 10, weight: .medium))
+                                        .padding(.horizontal, 11).padding(.vertical, 7)
+                                        .foregroundStyle(section == item ? activityColor(item) : .white.opacity(0.45))
+                                        .background(section == item ? activityColor(item).opacity(0.12) : .white.opacity(0.035), in: Capsule())
+                                }.accessibilityAddTraits(section == item ? .isSelected : [])
+                            }
+                            Spacer(minLength: 0)
+                        }
+                    }
                     content
                         .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
                         .fixedSize(horizontal: false, vertical: true)
                         .background {
                             GeometryReader { actual in
                                 Color.clear.preference(key: NotchGridMeasurementKey.self, value: NotchGridMeasurement(width: controller.panelWidth - 36,
-                                    height: actual.size.height, sections: [section], rowHeight: config.horizontalHeight))
+                                    height: actual.size.height + (activities.count > 1 ? 46 : 0), sections: [section], rowHeight: config.horizontalHeight))
                             }
                         }
                     footer
@@ -54,6 +72,7 @@ struct DynamicIslandView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .tint(tint).buttonStyle(.plain)
+        .animation(transitionAnimation, value: section)
         .onHover { controller.hover($0) }
         .onLongPressGesture(minimumDuration: 0.32) { controller.setExpanded(true) }
         .gesture(DragGesture(minimumDistance: 24).onEnded { value in
@@ -107,12 +126,36 @@ struct DynamicIslandView: View {
         switch section {
         case .voice:
             VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    Circle().fill(model.error != nil ? Color.orange : tint).frame(width: 5, height: 5)
+                    Text(model.busy ? "WORKING" : speech.isTranscribing ? "PROCESSING" : speech.isListening ? "LISTENING" : "READY")
+                        .font(.system(size: 9, weight: .semibold, design: .monospaced)).tracking(1.5)
+                    Spacer()
+                    Text(model.targetName).font(.system(size: 10)).lineLimit(1)
+                }.foregroundStyle(.white.opacity(0.4))
                 Text(model.error != nil ? "A little help needed." : model.busy ? "On it." : speech.isTranscribing ? "Got it." : speech.isListening ? "I'm listening." : speaker.speaking ? "Here's what I found." : "What can I do for you?")
                     .font(.system(size: 25, weight: .semibold, design: .rounded)).tracking(-0.7)
                 Text(model.error ?? (speech.isTranscribing ? "Microphone off. Preparing your request…" : speech.transcript.isEmpty ? "Speak naturally. Pause for two seconds to send." : speech.transcript))
                     .font(.system(size: 13)).foregroundStyle(model.error != nil ? .orange : .white.opacity(0.5)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 if model.error != nil { Button("View details") { model.openCommandCenter(page: model.accessibilityIssue ? .settings : .companion) }.font(.system(size: 11, weight: .medium)).foregroundStyle(tint) }
                 if speech.isCapturing, config.showWaveform { ListeningRibbon(level: speech.level, tint: tint, animated: config.animations).frame(height: 20) }
+                if !speech.isListening, !speech.isTranscribing, !model.busy, model.error == nil {
+                    if let activity = model.activities.first {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: activity.state == .success ? "checkmark.circle.fill" : activity.state == .failed ? "exclamationmark.circle" : "clock")
+                                .foregroundStyle(activity.state == .success ? tint : .white.opacity(0.4))
+                            Text(activity.detail).lineLimit(2).foregroundStyle(.white.opacity(0.5))
+                        }.font(.system(size: 11)).padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
+                    } else {
+                        HStack(spacing: 8) {
+                            quickAction("Windows", icon: "rectangle.split.2x1", command: "left half")
+                            quickAction("Screen", icon: "viewfinder", command: "read my screen")
+                            quickAction("Music", icon: "play.fill", command: "play pause")
+                        }
+                    }
+                }
             }
         case .media:
             IslandMediaView(media: media, tint: tint)
@@ -136,11 +179,19 @@ struct DynamicIslandView: View {
             Button { model.toggleListening() } label: {
                 Label(model.speechStarting ? "Cancel startup" : speech.isTranscribing ? "Cancel transcription" : speech.isListening ? "Stop listening" : "Start listening", systemImage: speech.isListening ? "stop.fill" : "mic.fill")
                     .font(.system(size: 12, weight: .semibold)).foregroundStyle(.black).frame(maxWidth: .infinity).frame(height: 38)
-                    .background(Color.white, in: Capsule())
+                    .background(tint, in: Capsule())
             }
             Button { model.stop(); speech.stop() } label: { Image(systemName: "stop.fill").font(.system(size: 11)).frame(width: 38, height: 38).background(.white.opacity(0.09), in: Circle()) }.help("Stop all actions")
             Button { model.openCommandCenter(page: .companion) } label: { Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .medium)).frame(width: 38, height: 38).background(.white.opacity(0.09), in: Circle()) }.help("Open Newt workspace")
         }
+    }
+
+    private func quickAction(_ title: String, icon: String, command: String) -> some View {
+        Button { model.submit(command) } label: {
+            Label(title, systemImage: icon).font(.system(size: 10, weight: .medium))
+                .frame(maxWidth: .infinity).padding(.vertical, 10)
+                .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
+        }.help(command)
     }
 
     @ViewBuilder private func activityIcon(_ item: NotchSection) -> some View {
@@ -169,6 +220,8 @@ private struct IslandArtwork: View {
 struct IslandMediaView: View {
     @ObservedObject var media: NowPlaying
     let tint: Color
+    @IslandState private var seeking = false
+    @IslandState private var seekPosition = 0.0
     var body: some View {
         if let track = media.track {
             VStack(spacing: 18) {
@@ -181,7 +234,19 @@ struct IslandMediaView: View {
                     Spacer(minLength: 0)
                     Image(systemName: "waveform").foregroundStyle(.pink).font(.system(size: 22))
                 }
-                if track.duration > 0 { ProgressView(value: min(track.position, track.duration), total: track.duration).tint(.white.opacity(0.7)).accessibilityLabel("Track progress") }
+                if track.duration > 0 {
+                    VStack(spacing: 3) {
+                        Slider(value: Binding(get: { seeking ? seekPosition : min(track.position, track.duration) }, set: { seekPosition = $0 }), in: 0...track.duration) { editing in
+                            seeking = editing
+                            if !editing { media.seek(to: seekPosition) }
+                        }.tint(tint).disabled(media.refreshing).accessibilityLabel("Seek in track")
+                        HStack {
+                            Text(timestamp(seeking ? seekPosition : track.position))
+                            Spacer()
+                            Text("−" + timestamp(max(0, track.duration - (seeking ? seekPosition : track.position))))
+                        }.font(.system(size: 9, design: .monospaced)).foregroundStyle(.white.opacity(0.35))
+                    }
+                }
                 HStack(spacing: 42) {
                     Button { media.control(.previous) } label: { Image(systemName: "backward.fill") }.help("Previous track")
                     Button { media.control(.toggle) } label: { Image(systemName: track.playing ? "pause.fill" : "play.fill").font(.system(size: 26)) }.help(track.playing ? "Pause" : "Play")
@@ -191,5 +256,9 @@ struct IslandMediaView: View {
                 Menu("Playback options") { Button("Load timed lyrics…") { media.importLyrics() }; Button("Clear lyrics") { media.clearLyrics() }; Button("Disconnect player") { media.disconnect() } }.font(.system(size: 10)).menuStyle(.borderlessButton).fixedSize().foregroundStyle(.gray)
             }
         } else { NowPlayingView(media: media, tint: tint) }
+    }
+    private func timestamp(_ seconds: Double) -> String {
+        let value = Int(max(0, seconds))
+        return String(format: "%d:%02d", value / 60, value % 60)
     }
 }

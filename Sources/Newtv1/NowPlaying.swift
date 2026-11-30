@@ -132,6 +132,25 @@ final class NowPlaying: ObservableObject {
             }
         }
     }
+
+    func seek(to seconds: Double) {
+        guard let track, seconds.isFinite, track.duration > 0, !refreshing,
+              !NSRunningApplication.runningApplications(withBundleIdentifier: track.player.bundleID).isEmpty else { return }
+        let position = min(track.duration, max(0, seconds))
+        let bundleID = track.player.bundleID
+        refreshing = true
+        queue.async { [weak self] in
+            var error: NSDictionary?
+            _ = NSAppleScript(source: "with timeout of 3 seconds\ntell application id \"\(bundleID)\" to set player position to \(position)\nend timeout")?.executeAndReturnError(&error)
+            let failed = error != nil
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.refreshing = false
+                if failed { self.message = "Could not seek. Check the player’s Automation access." }
+                else { self.refresh() }
+            }
+        }
+    }
 }
 
 struct NowPlayingView: View {
