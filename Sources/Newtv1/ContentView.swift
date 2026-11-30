@@ -488,6 +488,8 @@ private let commandGroups: [(String, [String])] = [
     ("Controls & navigation", ["show numbers", "click twelve", "click Save", "hide numbers", "scroll down 5", "scroll right 3"]),
     ("Typing & shortcuts", ["type Hello from Newtv1", "press command shift s", "press return", "copy", "paste", "undo", "new tab", "close tab", "next tab", "go back"]),
     ("Windows", ["left half", "right half", "top half", "bottom half", "top left quarter", "top right quarter", "bottom left quarter", "bottom right quarter", "maximize window", "center window", "minimize window"]),
+    ("Workspaces & files", ["move window to next display", "move window to previous display", "next space", "previous space", "save workspace coding", "restore workspace coding", "find files named report"]),
+    ("Reviewed file actions", ["copy file ~/Documents/report.pdf to ~/Desktop/report-copy.pdf", "move file ~/Downloads/report.pdf to ~/Documents/report.pdf", "rename file ~/Documents/report.pdf to final-report.pdf", "trash file ~/Downloads/old-report.pdf"]),
     ("System controls", ["dark mode", "light mode", "wifi on", "wifi off", "hide dock", "show dock", "brightness up", "brightness down", "keep awake for thirty minutes", "allow sleep", "sleep display"]),
     ("Audio & microphone", ["volume up", "volume down", "microphone volume fifty", "mute microphone", "unmute microphone", "audio output MacBook Pro Speakers", "next track", "previous track", "play pause"]),
     ("Reminders, calls & media", ["remind me to call Dad in ten minutes", "set an alarm for two hours", "send message to Alex saying I am on my way", "facetime Priya", "play", "pause", "shuffle music", "repeat track", "play song Midnight City"]),

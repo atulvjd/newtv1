@@ -8,6 +8,14 @@ Version **0.13.1** improves Apple speech capture: recognition is attached before
 
 ## Workspace
 
+The focused notch includes visible live-activity switches, target-app and execution feedback, quick controls at rest, and a seekable Spotify/Music timeline with elapsed and remaining time. It continues to show one activity without a scrolling dashboard. Playback seeking needs the player's Automation permission.
+
+Use `move window to next display` / `move window to previous display` to center the focused window on another monitor. `next space` and `previous space` use the Mac's configured Control-arrow shortcuts. `save workspace coding` records one window per running app; `restore workspace coding` applies those bounds to currently running apps after review, fitting windows onto an available screen if the original display was disconnected. It stores app identifiers and bounds locally, not document titles. Up to 20 layouts are supported. Closed apps are skipped.
+
+`find files named report` searches Spotlight's local home-folder index and reveals up to 20 matches in Finder. Results depend on indexing and file permissions. Direct local commands also work in Talk mode. Message text containing “then” stays literal, and relative alarm durations reject overflow or trailing words.
+
+File actions require review: `copy file ~/Documents/report.pdf to ~/Desktop/report-copy.pdf`, `move file ~/Downloads/report.pdf to ~/Documents/report.pdf`, `rename file ~/Documents/report.pdf to final-report.pdf`, and `trash file ~/Downloads/old-report.pdf`. Copy/move destinations are complete paths including the filename. Existing destinations are never overwritten. Trash uses Finder's recoverable Trash; relative paths, root, and the home folder itself are rejected. File permissions still apply. Filesystem operations run off the main thread; a submitted copy or move may finish after Stop and is never retried automatically.
+
 Open **Set up features** in the sidebar or **Settings → Setup** for shortcuts to permissions, AI providers, screen reading, browser integration, connected services, workflows, local AI, and memory preferences. Status labels describe configuration or permission grants, not verified service availability. Newt runs and builds independently of Ultharness.
 
 Version 0.11 brings a consistent charcoal-and-mint workspace, clearer typography, shared buttons and focused text fields, grouped navigation with page search, and pinned Settings and Command library controls. **Newt** is the main voice and text workspace, with compact mode selection and suggestions that fill a draft. Utilities use an adaptive card grid; task conversations and advanced browser setup expand when needed. Notch Studio retains your chosen notch colors and live preview.
