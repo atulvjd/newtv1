@@ -75,7 +75,7 @@ struct DynamicIslandView: View {
         .background {
             NotchSurface(config: surface)
                 .overlay(alignment: .bottom) {
-                    LinearGradient(colors: [activityColor(section).opacity(controller.expanded ? 0.065 : 0), .clear], startPoint: .bottom, endPoint: .top)
+                    LinearGradient(colors: [IslandFinish.violet.opacity(controller.expanded ? 0.10 : 0), .clear], startPoint: .bottomLeading, endPoint: .topTrailing)
                         .frame(height: 130).allowsHitTesting(false)
                 }
                 .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(.white.opacity(controller.expanded ? 0.08 : 0.025), lineWidth: 0.7))
@@ -167,18 +167,14 @@ struct DynamicIslandView: View {
                         }
                     }
                 }
-            }
+            }.padding(18)
+                .background(IslandFinish.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(.white.opacity(0.07), lineWidth: 0.7))
         case .media:
             IslandMediaView(media: media, tint: tint)
         case .timer:
-            VStack(alignment: .leading, spacing: 12) {
-                if let end = model.notchTimerEnd {
-                    Text(end, style: .timer).font(.system(size: 46, weight: .light, design: .rounded)).monospacedDigit().foregroundStyle(.orange)
-                    Button("Cancel timer") { model.cancelNotchTimer() }.font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
-                } else {
-                    Text(model.notchTimerFinished ? "Time's up." : "Make a little time.").font(.system(size: 25, weight: .semibold, design: .rounded))
-                    HStack(spacing: 12) { ForEach([5, 15, 25], id: \.self) { minutes in Button("\(minutes) min") { model.startNotchTimer(minutes: minutes) }.font(.system(size: 12, weight: .medium)).padding(.horizontal, 16).padding(.vertical, 10).background(.white.opacity(0.08), in: Capsule()) } }
-                }
+            VStack(alignment: .leading, spacing: 16) {
+                IslandFocusCard(model: model)
                 AlertListView(store: model.automation.alerts, model: model, limit: 2)
             }
         default:
@@ -270,7 +266,9 @@ struct IslandMediaView: View {
                 }.font(.system(size: 18)).buttonStyle(.plain).disabled(media.refreshing)
                 if let lyric = media.currentLyric { Text(lyric).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(2) }
                 Menu("Playback options") { Button("Load timed lyrics…") { media.importLyrics() }; Button("Clear lyrics") { media.clearLyrics() }; Button("Disconnect player") { media.disconnect() } }.font(.system(size: 10)).menuStyle(.borderlessButton).fixedSize().foregroundStyle(.gray)
-            }
+            }.padding(18)
+                .background(IslandFinish.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(.white.opacity(0.07), lineWidth: 0.7))
         } else { NowPlayingView(media: media, tint: tint) }
     }
     private func timestamp(_ seconds: Double) -> String {

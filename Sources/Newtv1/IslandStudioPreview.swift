@@ -11,8 +11,7 @@ struct IslandStudioPreview: View {
                     HStack { Image(systemName: "sparkle").foregroundStyle(model.notch.tint); Spacer(); Capsule().fill(.black).frame(width: 120, height: 24); Spacer(); Image(systemName: "waveform").foregroundStyle(model.notch.tint) }.padding(.horizontal, 26).frame(height: 38)
                     VStack(alignment: .leading, spacing: 16) {
                         HStack { Label("Newt", systemImage: "waveform").font(.system(size: 12, weight: .semibold)); Spacer(); Image(systemName: "ellipsis"); Image(systemName: "xmark.circle.fill").foregroundStyle(.gray) }
-                        Text("A little help, right here.").font(.system(size: 25, weight: .semibold, design: .rounded)).tracking(-0.7)
-                        Text("Your voice. Your shortcuts. Your Mac.").font(.system(size: 13)).foregroundStyle(.white.opacity(0.5))
+                        IslandFocusCard(model: model)
                         HStack(spacing: 10) { Label("Start listening", systemImage: "mic.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(model.notch.tint.islandForeground).frame(maxWidth: .infinity).frame(height: 40).background(model.notch.tint, in: Capsule()); Image(systemName: "stop.fill").font(.system(size: 11)).frame(width: 38, height: 38).background(.white.opacity(0.09), in: Circle()); Image(systemName: "arrow.up.right").frame(width: 38, height: 38).background(.white.opacity(0.09), in: Circle()) }.padding(.top, 4)
                     }.padding(24)
                 }.frame(width: min(440, max(200, proxy.size.width - 48))).background(.black, in: RoundedRectangle(cornerRadius: 34, style: .continuous))
