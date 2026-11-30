@@ -93,6 +93,7 @@ final class Automation {
     private var overlays: [NSPanel] = []
     let runner = ProcessRunner()
     let system = SystemControls()
+    let alerts = AlertStore()
     private let applicationCatalog = ApplicationCatalog()
     private var openedApplication: NSRunningApplication?
     private var quittingApplication: NSRunningApplication?
@@ -266,16 +267,19 @@ final class Automation {
             _ = try await runner.run("/usr/bin/osascript", ["-e", "tell application \"System Events\" to shut down"])
             return "Shutdown was requested. macOS may show a confirmation before closing apps."
         case .reminder(let title, let seconds):
+            if let seconds {
+                guard (1...31_536_000).contains(seconds) else { throw Newtv1Failure("Choose a reminder within the next year.") }
+                return try await alerts.perform(.create(AlertSchedule(title: title, date: Date().addingTimeInterval(Double(seconds)))))
+            }
             let escapedTitle = appleScriptString(title)
             let due = seconds.map { "(current date) + \($0)" } ?? "missing value"
             let script = "tell application \"Reminders\"\nset targetList to list \"Reminders\"\nif not (exists targetList) then set targetList to make new list with properties {name:\"Reminders\"}\ntell targetList\nmake new reminder with properties {name:\(escapedTitle), remind me date:\(due)}\nend tell\nend tell"
             _ = try await runner.run("/usr/bin/osascript", ["-e", script])
             return seconds.map { "Reminder created for \(title) in \($0) seconds." } ?? "Reminder created: \(title)."
         case .alarm(let seconds):
-            guard seconds > 0 else { throw Newtv1Failure("Specify an alarm duration, such as “ten minutes”.") }
-            let script = "tell application \"Calendar\"\nset targetCalendar to first calendar\nset startAt to (current date) + \(seconds)\nset alarmEvent to make new event at end of events of targetCalendar with properties {summary:\"Newtv1 alarm\", start date:startAt, end date:(startAt + 60)}\ntell alarmEvent to make new display alarm at end of display alarms with properties {trigger interval:0}\nend tell"
-            _ = try await runner.run("/usr/bin/osascript", ["-e", script])
-            return "Alarm scheduled in \(seconds) seconds."
+            guard (1...31_536_000).contains(seconds) else { throw Newtv1Failure("Choose an alarm within the next year.") }
+            return try await alerts.perform(.create(AlertSchedule(title: "Alarm", date: Date().addingTimeInterval(Double(seconds)))))
+        case .alert(let command): return try await alerts.perform(command)
         case .message(let recipient, let body):
             let script = "tell application \"Messages\"\nset targetService to first service whose service type is iMessage\nset targetBuddy to buddy \(appleScriptString(recipient)) of targetService\nsend \(appleScriptString(body)) to targetBuddy\nend tell"
             _ = try await runner.run("/usr/bin/osascript", ["-e", script])
