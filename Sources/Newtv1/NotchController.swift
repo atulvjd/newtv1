@@ -63,6 +63,16 @@ final class NotchController: ObservableObject {
         pinned = model.notch.pinnedOnLaunch
         expanded = pinned
         model.onPreviewNotch = { [weak self] in self?.reveal() }
+        model.speaker.$speaking.dropFirst().receive(on: RunLoop.main).sink { [weak self] speaking in
+            guard let self else { return }
+            if speaking { self.focus(.voice) }
+            else { self.scheduleCollapse(after: 8) }
+        }.store(in: &subscriptions)
+        model.onShowNotchAnswer = { [weak self] in
+            guard let self else { return }
+            self.focus(.voice)
+            self.scheduleCollapse(after: 45)
+        }
         reposition()
         menuObservers.append(NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.menuTracking = true; self?.collapseTask?.cancel() }
@@ -217,7 +227,7 @@ final class NotchController: ObservableObject {
         collapseTask?.cancel()
         collapseTask = Task { [weak self] in
             do { try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) } catch { return }
-            guard let self, !self.hovered, !self.pinned, !self.menuTracking else { return }
+            guard let self, !self.hovered, !self.pinned, !self.menuTracking, !self.model.speaker.speaking else { return }
             self.setExpanded(false)
         }
     }

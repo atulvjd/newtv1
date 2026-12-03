@@ -264,10 +264,13 @@ struct NotchModule: View {
         case .media:
             NowPlayingView(media: model.nowPlaying, tint: tint)
         case .voice:
+            if model.notchAnswer != nil, !speech.isListening, !model.busy { NotchAnswerView(model: model) }
+            else {
             Text(model.error != nil ? "Needs your attention" : model.busy ? "Making it happen." : speech.isTranscribing ? "Transcribing your request…" : model.assistantMode == .dictate ? "Dictating into \(model.targetName)" : speech.isListening ? "I'm listening." : "Newt, at your side.").font(.system(size: 18, weight: .medium)).tracking(-0.4)
             Text(model.error ?? (speech.transcript.isEmpty ? model.assistantMode.hint : speech.transcript)).font(.system(size: 11)).foregroundStyle(model.error != nil ? Color.orange : .gray).lineLimit(3)
             if speech.isListening { Text(speech.status).font(.system(size: 10)).foregroundStyle(tint) }
             Button(model.accessibility ? "Target: \(model.targetName)" : "Set up Accessibility") { model.openCommandCenter(page: model.accessibility ? .control : .settings) }.font(.system(size: 10)).buttonStyle(.plain).foregroundStyle(.gray)
+            }
         case .shortcuts:
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 98), spacing: 7)], spacing: 7) {
                 ForEach(model.notch.shortcuts) { shortcut in

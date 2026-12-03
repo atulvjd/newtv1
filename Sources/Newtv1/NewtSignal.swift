@@ -25,12 +25,12 @@ struct NewtSignal: View {
                 context.fill(circle(side * 0.48, at: center), with: .radialGradient(Gradient(colors: [color.opacity(0.24 + Double(audio) * 0.2), color.opacity(0.07), .clear]), center: center, startRadius: 0, endRadius: side * 0.48))
 
                 if state == .working {
-                    for index in 0..<2 {
+                    for index in 0..<3 {
                         var ring = context
                         ring.translateBy(x: center.x, y: center.y)
-                        ring.rotate(by: .radians(time * (index == 0 ? 1.7 : -1.2) + Double(index)))
-                        let bounds = CGRect(x: -side * 0.34, y: -side * 0.22, width: side * 0.68, height: side * 0.44)
-                        ring.stroke(Path(ellipseIn: bounds), with: .conicGradient(Gradient(colors: [.clear, color.opacity(0.08), color.opacity(0.85), .white.opacity(0.7), .clear]), center: .zero, angle: .zero), lineWidth: max(0.7, side * 0.022))
+                        ring.rotate(by: .radians(time * (index == 1 ? -0.9 : 1.1) + Double(index) * 2.1))
+                        let bounds = CGRect(x: -side * 0.36, y: -side * 0.28, width: side * 0.72, height: side * 0.56)
+                        ring.stroke(Path(ellipseIn: bounds), with: .conicGradient(Gradient(colors: [.clear, .purple.opacity(0.25), .cyan.opacity(0.8), .pink.opacity(0.8), color, .clear]), center: .zero, angle: .zero), lineWidth: max(1, side * 0.035))
                     }
                 } else if state == .listening, moving {
                     for index in 0..<2 {

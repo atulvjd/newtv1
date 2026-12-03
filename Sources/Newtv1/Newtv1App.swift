@@ -37,14 +37,12 @@ private struct Newtv1Menu: View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = AppModel()
     private var desktop: NotchController?
-    private var captions: CaptionController?
     func applicationDidFinishLaunching(_ notification: Notification) {
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(revealExistingInstance), name: SingleAppSession.revealNotification, object: nil)
         NSApp.setActivationPolicy(.accessory)
         let desktop = NotchController(model: model)
         self.desktop = desktop
         model.onOpenCommandCenter = { [weak desktop] in desktop?.openCommandCenter() }
-        captions = CaptionController(speaker: model.speaker)
         desktop.start()
     }
     @objc private func revealExistingInstance() {

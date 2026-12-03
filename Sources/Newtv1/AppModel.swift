@@ -56,6 +56,9 @@ final class AppModel: ObservableObject {
     @Published var input = ""
     @Published var diagram: Diagram = .example
     @Published var activities: [Activity] = []
+    @Published var notchAnswer: BrainAnswer?
+    @Published var notchAnswerPage = 0
+    var onShowNotchAnswer: (() -> Void)?
     @Published var busy = false
     @Published var pending: CommandPlan?
     @Published var error: String?
@@ -132,6 +135,7 @@ final class AppModel: ObservableObject {
     private var guideDisplayID: UInt32?
     private var guideFrame = CGRect.zero
     private var hotkeyHeld = false
+    private var hotkeyCaptureWasHold = false
     private var pendingJobID: UUID?
     private var currentJobID: UUID?
     private var resumeListeningAfterSpeech = false
@@ -204,6 +208,10 @@ final class AppModel: ObservableObject {
         speakAnswers = defaults.bool(forKey: "speakAnswers")
         voiceID = defaults.string(forKey: "voiceID") ?? ""
         voiceRate = defaults.object(forKey: "voiceRate") as? Double ?? 0.48
+        if !defaults.bool(forKey: "migratedHoldToTalkDefault") {
+            defaults.set(true, forKey: "pushToTalk")
+            defaults.set(true, forKey: "migratedHoldToTalkDefault")
+        }
         pushToTalk = defaults.bool(forKey: "pushToTalk")
         rememberConversations = defaults.bool(forKey: "rememberConversations")
         var initialNotch = defaults.data(forKey: "notchConfiguration").flatMap { try? NotchConfiguration.profile($0) } ?? NotchConfiguration()
@@ -379,7 +387,7 @@ final class AppModel: ObservableObject {
             speech.vocabulary = vocabulary.components(separatedBy: .newlines).map { String($0.prefix(80)) }.filter { !$0.isEmpty }
             speech.dictation = !testing && assistantMode == .dictate
             speech.submitsOnPause = !hold
-            speech.continuousListening = !testing && (assistantMode == .dictate || continuousListening)
+            speech.continuousListening = !hold && !testing && (assistantMode == .dictate || continuousListening)
             speech.silenceDuration = speechPauseDuration
             let startID = UUID()
             speechStartID = startID
@@ -421,15 +429,20 @@ final class AppModel: ObservableObject {
     }
 
     private func hotkeyDown() {
+        guard !hotkeyHeld else { return }
         hotkeyHeld = true
-        if pushToTalk {
+        hotkeyCaptureWasHold = pushToTalk
+        if hotkeyCaptureWasHold {
             cancelListening()
             startListening(hold: true)
         } else { toggleListening() }
     }
     private func hotkeyUp() {
+        guard hotkeyHeld else { return }
         hotkeyHeld = false
-        if pushToTalk { speech.finishUtterance() }
+        let finish = hotkeyCaptureWasHold
+        hotkeyCaptureWasHold = false
+        if finish { speech.finishUtterance() }
     }
 
     func receiveVoice(_ raw: String) {
@@ -623,7 +636,9 @@ final class AppModel: ObservableObject {
                     if speakAnswers { speakAnswer(answer) }
                     updateJob(jobID, status: .complete, detail: "Answered. No Mac actions were executed.")
                     update(activity.id, detail: "Answered in Brain. No Mac actions executed.", state: .success)
-                    openCommandCenter(page: assistantMode == .talk || assistantMode == .agent ? .companion : .brain)
+                    notchAnswer = brainAnswers.first
+                    notchAnswerPage = 0
+                    onShowNotchAnswer?()
                 }
             } catch {
                 let cancelled = Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled

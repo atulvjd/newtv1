@@ -136,6 +136,17 @@ struct DynamicIslandView: View {
     @ViewBuilder private var content: some View {
         switch section {
         case .voice:
+            if speaker.speaking, !speaker.caption.isEmpty, UserDefaults.standard.object(forKey: "spokenCaptions") as? Bool ?? true {
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("NEWT", systemImage: "waveform").font(.system(size: 9, weight: .semibold)).tracking(1.5).foregroundStyle(IslandFinish.violet)
+                    Text(speaker.caption).font(.system(size: 18, weight: .medium, design: .rounded)).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+                    Button("Stop speaking") { speaker.stop() }.font(.system(size: 11)).foregroundStyle(.secondary)
+                }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(IslandFinish.card, in: RoundedRectangle(cornerRadius: 22))
+            } else {
+            if model.notchAnswer != nil, !speech.isListening, !speech.isTranscribing, !model.busy {
+                NotchAnswerView(model: model)
+            } else {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
                     Circle().fill(model.error != nil ? Color.orange : tint).frame(width: 5, height: 5)
@@ -170,6 +181,8 @@ struct DynamicIslandView: View {
             }.padding(18)
                 .background(IslandFinish.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(.white.opacity(0.07), lineWidth: 0.7))
+            }
+            }
         case .media:
             IslandMediaView(media: media, tint: tint)
         case .timer:
