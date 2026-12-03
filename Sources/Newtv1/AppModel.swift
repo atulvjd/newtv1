@@ -56,6 +56,8 @@ final class AppModel: ObservableObject {
     @Published var input = ""
     @Published var diagram: Diagram = .example
     @Published var activities: [Activity] = []
+    @Published private(set) var capturedVoiceCommand = ""
+    @Published private(set) var voiceCapturedAt: Date?
     @Published var notchAnswer: BrainAnswer?
     @Published var notchAnswerPage = 0
     var onShowNotchAnswer: (() -> Void)?
@@ -447,6 +449,10 @@ final class AppModel: ObservableObject {
     }
 
     func receiveVoice(_ raw: String) {
+        if !testingSpeech {
+            capturedVoiceCommand = raw
+            voiceCapturedAt = Date()
+        }
         if testingSpeech {
             testingSpeech = false
             voiceTestTranscript = raw

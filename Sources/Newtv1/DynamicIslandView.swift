@@ -148,6 +148,9 @@ struct DynamicIslandView: View {
                 NotchAnswerView(model: model)
             } else {
             VStack(alignment: .leading, spacing: 10) {
+                if model.speechStarting || speech.isListening || model.busy || model.pending != nil || model.error != nil {
+                    VoiceDiagnosticsView(model: model, speech: speech, compact: true)
+                }
                 HStack(spacing: 6) {
                     Circle().fill(model.error != nil ? Color.orange : tint).frame(width: 5, height: 5)
                     Text(model.busy ? "WORKING" : speech.isTranscribing ? "PROCESSING" : speech.isListening ? "LISTENING" : "READY")

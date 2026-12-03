@@ -7,6 +7,8 @@ struct VoiceCheckView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            VoiceDiagnosticsView(model: model, speech: speech)
+            Divider()
             Label("Voice check", systemImage: "mic.badge.waveform").font(.system(size: 14, weight: .medium))
             Text("Say a sentence, then stay quiet for two seconds. This check displays your words without running a command.")
                 .font(.system(size: 11)).foregroundStyle(WorkspaceTheme.secondary)
