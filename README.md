@@ -8,6 +8,10 @@ Version **0.13.1** improves Apple speech capture: recognition is attached before
 
 ## Workspace
 
+**Settings → Access → Permission health center** checks Mac control, microphone, speech recognition, Screen Recording, camera, Calendar read access, and notification authorization without requesting new grants. It shows the running bundle path, version, signing type and code hash, detects disk-image launches, and compares the signature/path with a locally recorded baseline. First inspection records a baseline; later changes remain flagged until you choose **Record this version as baseline**. This acknowledges a change rather than repairing or granting access. Use **Refresh** after changing System Settings.
+
+Optional camera, Calendar, and notification access are labeled separately. Automation permissions are per target app and have a Settings shortcut. Keychain access is not probed: the health check never reads saved keys or provokes a credential prompt. Granted status reflects the OS authorization API, not a completed end-to-end operation. Development signatures can change on rebuild; the center explains when renewed privacy or Keychain approval may be needed.
+
 The focused notch includes visible live-activity switches, target-app and execution feedback, quick controls at rest, and a seekable Spotify/Music timeline with elapsed and remaining time. It continues to show one activity without a scrolling dashboard. Playback seeking needs the player's Automation permission.
 
 Use `move window to next display` / `move window to previous display` to center the focused window on another monitor. `next space` and `previous space` use the Mac's configured Control-arrow shortcuts. `save workspace coding` records one window per running app; `restore workspace coding` applies those bounds to currently running apps after review, fitting windows onto an available screen if the original display was disconnected. It stores app identifiers and bounds locally, not document titles. Up to 20 layouts are supported. Closed apps are skipped.
