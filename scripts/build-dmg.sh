@@ -31,6 +31,11 @@ case "$architectures" in
 esac
 
 mkdir -p .build dist
+tools="$PWD/.build/dmg-tools"
+if [[ ! -x "$tools/bin/dmgbuild" ]]; then
+    python3 -m venv "$tools"
+    "$tools/bin/pip" install -r scripts/dmg-requirements.txt
+fi
 work="$(mktemp -d "$PWD/.build/dmg.XXXXXX")"
 mountpoint="$work/mounted"
 attached=false
@@ -89,7 +94,8 @@ EOF
 codesign --verify --deep --strict "$stage/Newtv1.app"
 image_name="Newtv1-$version-$architecture.dmg"
 image="$work/$image_name"
-hdiutil create -volname "Newtv1 $version" -fs HFS+ -format UDZO -srcfolder "$stage" -ov "$image"
+swift scripts/make-dmg-background.swift "$work/background.png"
+"$tools/bin/dmgbuild" -s scripts/dmg-settings.py -D "stage=$stage" -D "background=$work/background.png" "Newtv1 $version" "$image"
 hdiutil verify "$image"
 hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mountpoint" "$image"
 attached=true
@@ -100,6 +106,9 @@ if [[ "$(readlink "$mountpoint/Applications")" != "/Applications" ]]; then
     exit 1
 fi
 test -f "$mountpoint/Install Newtv1.txt"
+test -f "$mountpoint/.DS_Store"
+test -f "$mountpoint/.background.png"
+"$tools/bin/python3" scripts/verify-dmg-layout.py "$mountpoint"
 test -f "$mountpoint/Extras/Browser Integration/browser-extension/manifest.json"
 test -f "$mountpoint/Extras/Browser Integration/scripts/install-browser-host.sh"
 bash -n "$mountpoint/Extras/Browser Integration/scripts/install-browser-host.sh"
