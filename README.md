@@ -131,6 +131,8 @@ Newtv1 is a working first implementation, not a kernel extension or a claim of s
 
 ## Build and open
 
+Microphone, speech recognition, camera, and notifications now check the existing macOS authorization before requesting access. Denied grants direct you to Settings rather than requesting again. Reopening an unchanged signed app should retain its grants. Ad hoc builds have a hash-based identity, so replacing the executable after development changes can require approval again; a stable Apple Development or Developer ID certificate is needed to address that across builds. Install the DMG app into Applications and run that copy consistently instead of running it from the mounted image. The DMG preserves the existing signature without re-signing.
+
 Requires an Apple silicon or Intel Mac running macOS 13+, and the Xcode command line tools with Swift 5.9+.
 
 ```sh
@@ -160,7 +162,7 @@ Open the DMG and drag **Newtv1.app** to **Applications**. Quit any copy running 
 
 1. Open Newtv1. Hover over the notch, then choose **Set up Accessibility**, or open **Settings** from the menu-bar icon. Turn on Newtv1 in macOS System Settings. If necessary, add `dist/Newtv1.app` with the `+` button.
 2. Click **Start listening**. Allow the Microphone and Speech Recognition prompts. Recognition defaults to on-device English (`en-US`); it will stop with an explanation if the recognizer cannot run on-device. You can explicitly enable Apple network recognition in Settings.
-3. Switch to the app you want to control. Press **Option–Space** to toggle listening from any app.
+3. Switch to the app you want to control. Hold **Option–Space**, speak, then release to submit the request. No wake phrase is needed. Hold-to-talk is enabled once on upgrade; the Voice setting can restore toggle mode.
 4. Say **“Newt, show numbers”**, pause, then **“Newt, click twelve”**. Or say **“Newt, open Safari then left half”**. Default wake phrases are “Newt”, “New”, “Hey Newt”, and “Hey New”. `Newtv1` is the app name, not a wake phrase. Set an optional custom phrase in Settings; it replaces the defaults and also accepts “Hey” before it. Clearing the field restores Newt/New. Changing the phrase stops recognition so it can restart with updated vocabulary.
 
 The renamed app has a new bundle identity, `dev.newtv1.mac`, so macOS may ask you to grant its privacy permissions again. Previous saved workflows and preferences are copied from the original development app’s defaults on first launch. Quit the old development app before using Option–Space in Newtv1 so both versions do not compete for the same shortcut.
@@ -177,7 +179,7 @@ Newtv1 checks whether an entire expanded command plan needs Mac control access *
 
 Listening starts manually. Single-request capture accepts speech directly, waits for quiet audio and a stable transcript, finalizes recognition, then stops the microphone and submits once. Continuous listening applies the configured wake phrase. Local recognition preserves text across recognition segments. Cloud recording retains bounded segments and transcribes them together after you finish. Initial silence stops capture after 12 seconds. Requests have a three-minute recording limit, which shows an error before executing an incomplete request. Microphone power guides pause detection and can be affected by background voices or noise.
 
-**Option–Space** toggles the microphone. **Command–period** inside Newtv1 stops execution. The menu bar also has **Stop All Actions**. While listening, **“Newt, stop”** cancels the current task and stops listening. Completed actions are not rolled back. An action already submitted to another app may still finish.
+**Option–Space** defaults to hold-to-talk: capture continues through pauses while held, and release stops capture and finalizes one request. If release happens during microphone startup, finalization runs as soon as startup completes. Transcription may take a moment after release. Requests that normally require review still show their review. The on-screen listening button retains pause-to-submit behavior. **Command–period** inside Newtv1 and **Stop All Actions** stop execution. Completed actions are not rolled back.
 
 ## Commands
 
