@@ -354,6 +354,7 @@ struct ContentView: View {
 
     private var accessSettings: some View {
         VStack(alignment: .leading, spacing: 20) {
+            PermissionHealthView(health: model.permissionHealth, model: model)
             VStack(alignment: .leading, spacing: 15) {
                 HStack {
                     Label(model.accessibility ? "Mac control connected" : "Finish Mac control setup", systemImage: model.accessibility ? "checkmark.shield.fill" : "hand.raised.fill").font(.system(size: 17, weight: .medium)).foregroundStyle(model.accessibility ? accent : .orange)

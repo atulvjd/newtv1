@@ -182,6 +182,7 @@ final class AppModel: ObservableObject {
     @Published var workflows: [Workflow] { didSet { saveWorkflows() } }
     let speech = SpeechController()
     let automation = Automation()
+    let permissionHealth = PermissionHealth()
     var onOpenCommandCenter: (() -> Void)?
     var onPreviewNotch: (() -> Void)?
     private var execution: Task<Void, Never>?
