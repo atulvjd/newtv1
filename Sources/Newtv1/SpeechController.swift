@@ -56,9 +56,7 @@ final class SpeechController: ObservableObject {
         engineCheckTask = Task { [weak self] in
             guard let self else { return }
             defer { self.checkingEngine = false; self.engineCheckTask = nil }
-            let authorization = await withCheckedContinuation { continuation in
-                SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
-            }
+            let authorization = await self.speechAuthorization()
             guard !Task.isCancelled else { return }
             guard authorization == .authorized else {
                 self.engineCheckResult = "Speech Recognition permission is needed for this Newtv1 copy."
@@ -89,7 +87,10 @@ final class SpeechController: ObservableObject {
         let token = UUID()
         startToken = token
         status = "Checking microphone…"
-        let microphone = await AVCaptureDevice.requestAccess(for: .audio)
+        let microphoneStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+        let microphone: Bool
+        if microphoneStatus == .notDetermined { microphone = await AVCaptureDevice.requestAccess(for: .audio) }
+        else { microphone = microphoneStatus == .authorized }
         guard startToken == token, !Task.isCancelled else { return }
         guard microphone else { fail("Allow Microphone for Newtv1 in Privacy & Security."); return }
         transcript = ""
@@ -113,9 +114,7 @@ final class SpeechController: ObservableObject {
             return
         }
         status = "Checking speech recognition…"
-        let authorization = await withCheckedContinuation { continuation in
-            SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
-        }
+        let authorization = await speechAuthorization()
         guard startToken == token, !Task.isCancelled else { return }
         guard authorization == .authorized else { fail("Allow Speech Recognition for Newtv1 in Privacy & Security."); return }
         recognizer = SFSpeechRecognizer(locale: Locale(identifier: localeIdentifier))
@@ -400,6 +399,14 @@ final class SpeechController: ObservableObject {
         recognitionTask?.cancel()
         recognitionTask = nil
         request = nil
+    }
+
+    private func speechAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
+        let status = SFSpeechRecognizer.authorizationStatus()
+        guard status == .notDetermined else { return status }
+        return await withCheckedContinuation { continuation in
+            SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
+        }
     }
 
     private func fail(_ message: String) {

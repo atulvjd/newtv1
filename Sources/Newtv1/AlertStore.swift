@@ -78,6 +78,11 @@ final class AlertStore: NSObject, ObservableObject, UNUserNotificationCenterDele
         return item
     }
     private func authorize() async throws {
+        let settings = await center.notificationSettings()
+        if settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional { return }
+        guard settings.authorizationStatus == .notDetermined else {
+            throw Newtv1Failure("Allow Newtv1 notifications in System Settings → Notifications before scheduling an alert.")
+        }
         guard try await center.requestAuthorization(options: [.alert, .sound]) else { throw Newtv1Failure("Allow Newtv1 notifications in System Settings → Notifications before scheduling an alert.") }
     }
     private func content(_ title: String) -> UNMutableNotificationContent {

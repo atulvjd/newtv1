@@ -14,7 +14,10 @@ final class CameraPreview: ObservableObject {
         guard !active, !starting else { return }
         starting = true; let token = UUID(); generation = token
         Task { [self] in
-            let allowed = await AVCaptureDevice.requestAccess(for: .video)
+            let status = AVCaptureDevice.authorizationStatus(for: .video)
+            let allowed: Bool
+            if status == .notDetermined { allowed = await AVCaptureDevice.requestAccess(for: .video) }
+            else { allowed = status == .authorized }
             guard generation == token else { return }
             guard allowed else { starting = false; message = "Enable Camera for Newtv1 in Privacy & Security."; return }
             guard let device = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: device) else { starting = false; message = "No camera is available."; return }
