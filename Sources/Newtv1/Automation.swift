@@ -421,13 +421,37 @@ final class Automation {
             spotifyOperation = operation == "stop" ? "pause" : operation
         }
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-        let players = [("com.apple.Music", "Music", musicOperation), ("com.spotify.client", "Spotify", spotifyOperation)].filter { running.contains($0.0) }
-        guard let first = players.first else { throw Newtv1Failure("Play something in Music or Spotify first.") }
+        if UserDefaults.standard.bool(forKey: "nowPlayingEnabled"), let media = try? BrowserBridge.read("media.json", as: BrowserMedia.self).validated(), media.live,
+           media.playing || running.isDisjoint(with: ["com.apple.Music", "com.spotify.client", "org.videolan.vlc"]) {
+            let webOperation: String
+            switch command {
+            case .play: webOperation = "play"
+            case .pause, .stop: webOperation = "pause"
+            case .next: webOperation = "next"
+            case .previous: webOperation = "previous"
+            default: throw Newtv1Failure("Shuffle and repeat are unavailable for connected browser media.")
+            }
+            try BrowserBridge.write(BrowserMediaCommand(media: media, operation: webOperation), to: "media-command.json")
+            return "Queued \(webOperation) for the connected media tab."
+        }
+        let vlcOperation: String
+        switch command {
+        case .play: vlcOperation = "if not playing then play"
+        case .pause: vlcOperation = "if playing then play"
+        case .stop: vlcOperation = "stop"
+        case .next: vlcOperation = "next"
+        case .previous: vlcOperation = "previous"
+        default: vlcOperation = ""
+        }
+        let players = [("com.apple.Music", "Music", musicOperation), ("com.spotify.client", "Spotify", spotifyOperation), ("org.videolan.vlc", "VLC", vlcOperation)].filter { running.contains($0.0) }
+        guard let first = players.first else { throw Newtv1Failure("Play media in Music, Spotify, VLC or a connected browser tab first.") }
         var selected = first
         for player in players {
-            let state = try await runner.run("/usr/bin/osascript", ["-e", "with timeout of 3 seconds\ntell application id \"\(player.0)\" to return player state as text\nend timeout"], timeout: 5)
-            if state == "playing" { selected = player; break }
+            let property = player.0 == "org.videolan.vlc" ? "playing" : "player state"
+            let state = try await runner.run("/usr/bin/osascript", ["-e", "with timeout of 3 seconds\ntell application id \"\(player.0)\" to return \(property) as text\nend timeout"], timeout: 5)
+            if state == "playing" || state == "true" { selected = player; break }
         }
+        guard !selected.2.isEmpty else { throw Newtv1Failure("Shuffle and repeat are unavailable for VLC.") }
         let script = "with timeout of 3 seconds\ntell application id \"\(selected.0)\"\n\(selected.2)\nend tell\nend timeout"
         _ = try await runner.run("/usr/bin/osascript", ["-e", script], timeout: 5)
         return "Sent \(command.summary.lowercased()) to \(selected.1)."

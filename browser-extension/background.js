@@ -34,7 +34,17 @@ async function poll(session, result = null) {
   if (connection !== session) return;
   try {
     const snapshot = await inspect(session);
-    session.port.postMessage({kind:'poll', session:session.id, connected:true, message:'Connected to one tab. Actions require review in Newtv1.', snapshot, result});
+    let media = null;
+    try {
+      const [{result: value}] = await chrome.scripting.executeScript({target:{tabId:session.tabId}, func: () => {
+        const elements = [...document.querySelectorAll('video,audio')];
+        const player = elements.find(x => !x.paused && !x.ended) || elements[0];
+        if (!player) return null;
+        return {title:document.title.slice(0,300), playing:!player.paused && !player.ended, duration:Number.isFinite(player.duration)?Math.max(0,player.duration):0, position:Number.isFinite(player.currentTime)?Math.max(0,player.currentTime):0};
+      }});
+      if (value) media = {...value,session:session.id,document:snapshot.document,updatedAt:new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')};
+    } catch (_) {}
+    session.port.postMessage({kind:'poll', session:session.id, connected:true, message:'Connected to one tab. Actions require review in Newtv1.', snapshot, media, result});
   } catch (error) {
     if (!lastError) lastError = error.message;
     session.error = 'Page access ended. Reconnect this tab from the extension. ' + error.message;
@@ -51,6 +61,30 @@ async function connect(tabId) {
     if (connection !== session) return;
     if (session.chunkWaiter) { session.chunkWaiter(reply); return; }
     clearTimeout(timer);
+    if (reply.mediaCommand) {
+      const command = reply.mediaCommand;
+      try {
+        const current = await inspect(session);
+        if (command.session.toLowerCase() !== session.id.toLowerCase() || command.document.toLowerCase() !== current.document.toLowerCase() || Date.parse(command.expiresAt) <= Date.now()) throw new Error('Stale media command');
+        await chrome.scripting.executeScript({target:{tabId:session.tabId},func: c => {
+          if (!globalThis.__newtDriver || globalThis.__newtDriver.snapshot(c.session).document.toLowerCase() !== c.document.toLowerCase()) throw new Error('The media document changed');
+          const all = [...document.querySelectorAll('video,audio')];
+          const player = all.find(x=>!x.paused && !x.ended) || all[0];
+          if (!player) throw new Error('No media');
+          if (c.operation === 'play') return player.play();
+          else if (c.operation === 'pause') player.pause();
+          else if (c.operation === 'toggle') { if (player.paused) return player.play(); player.pause(); }
+          else if (c.operation === 'seek' && Number.isFinite(c.position) && Number.isFinite(player.duration)) player.currentTime = Math.max(0,Math.min(player.duration,c.position));
+          else if (c.operation === 'next' || c.operation === 'previous') {
+            if (location.hostname === 'www.youtube.com') {
+              const button = document.querySelector(c.operation === 'next' ? '.ytp-next-button' : '.ytp-prev-button');
+              if (button) button.click();
+            } else throw new Error('Track navigation is unavailable on this site');
+          }
+        },args:[command]});
+      } catch (error) { lastError = error.message; }
+      timer = setTimeout(()=>poll(session), 0); return;
+    }
     let result = null;
     if (reply.command) {
       const c = reply.command;

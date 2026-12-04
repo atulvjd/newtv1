@@ -7,9 +7,9 @@ import Newtv1Core
 @MainActor
 final class NowPlaying: ObservableObject {
     enum Player: String, CaseIterable, Identifiable {
-        case spotify = "Spotify", music = "Music"
+        case spotify = "Spotify", music = "Music", vlc = "VLC", browser = "Browser"
         var id: String { rawValue }
-        var bundleID: String { self == .spotify ? "com.spotify.client" : "com.apple.Music" }
+        var bundleID: String { switch self { case .spotify: return "com.spotify.client"; case .music: return "com.apple.Music"; case .vlc: return "org.videolan.vlc"; case .browser: return "" } }
     }
     enum Control: String { case previous = "previous track", toggle = "playpause", next = "next track" }
     struct Track {
@@ -47,6 +47,7 @@ final class NowPlaying: ObservableObject {
     private var timer: Timer?
     private let queue = DispatchQueue(label: "dev.newtv1.media", qos: .utility)
     private var blocked = Set<Player>()
+    private var browserMedia: BrowserMedia?
 
     init() {
         enabled = UserDefaults.standard.bool(forKey: "nowPlayingEnabled")
@@ -69,19 +70,22 @@ final class NowPlaying: ObservableObject {
     func refresh() {
         guard enabled, !refreshing else { return }
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-        let players = Player.allCases.filter { running.contains($0.bundleID) && !blocked.contains($0) }
-        guard !players.isEmpty else {
+        let candidate = try? BrowserBridge.read("media.json", as: BrowserMedia.self).validated()
+        browserMedia = candidate?.live == true ? candidate : nil
+        let webTrack = browserMedia.map { Track(player: .browser, title: $0.title, artist: "Connected browser tab", album: "", playing: $0.playing, duration: $0.duration, position: $0.position, artworkURL: nil, artworkData: nil) }
+        let players = Player.allCases.filter { $0 != .browser && running.contains($0.bundleID) && !blocked.contains($0) }
+        guard !players.isEmpty || webTrack != nil else {
             track = nil
             message = blocked.isEmpty ? "Play something in Spotify or Apple Music." : "Allow Newtv1 in System Settings → Privacy & Security → Automation, then reconnect."
             return
         }
         refreshing = true
         queue.async { [weak self] in
-            var tracks: [Track] = []
+            var tracks: [Track] = webTrack.map { [$0] } ?? []
             var denied: [Player] = []
             for player in players {
                 let art = player == .spotify ? "set cover to artwork url of current track" : "set cover to \"\"\ntry\nset cover to raw data of artwork 1 of current track\nend try"
-                let source = """
+                let source = player == .vlc ? "if application id \"org.videolan.vlc\" is not running then return {}\nwith timeout of 3 seconds\ntell application id \"org.videolan.vlc\"\nreturn {name of current item, \"VLC\", \"\", playing as text, duration of current item, current time, \"\"}\nend tell\nend timeout" : """
                 if application id "\(player.bundleID)" is not running then return {}
                 with timeout of 3 seconds
                     tell application id "\(player.bundleID)"
@@ -102,7 +106,7 @@ final class NowPlaying: ObservableObject {
                 let rawPosition = result.atIndex(6)?.doubleValue ?? 0
                 let cover = result.atIndex(7)
                 let url = player == .spotify ? cover?.stringValue.flatMap(URL.init(string:)) : nil
-                tracks.append(Track(player: player, title: title, artist: result.atIndex(2)?.stringValue ?? "", album: result.atIndex(3)?.stringValue ?? "", playing: result.atIndex(4)?.stringValue == "playing", duration: duration.isFinite ? max(0, duration) : 0, position: rawPosition.isFinite ? max(0, rawPosition) : 0, artworkURL: url?.scheme == "https" ? url : nil, artworkData: player == .music ? cover?.data : nil))
+                tracks.append(Track(player: player, title: title, artist: result.atIndex(2)?.stringValue ?? "", album: result.atIndex(3)?.stringValue ?? "", playing: ["playing", "true"].contains(result.atIndex(4)?.stringValue ?? ""), duration: duration.isFinite ? max(0, duration) : 0, position: rawPosition.isFinite ? max(0, rawPosition) : 0, artworkURL: url?.scheme == "https" ? url : nil, artworkData: player == .music ? cover?.data : nil))
             }
             let selected = tracks.first(where: \.playing) ?? tracks.first
             Task { @MainActor [weak self] in
@@ -116,13 +120,15 @@ final class NowPlaying: ObservableObject {
         }
     }
     func control(_ action: Control) {
+        if track?.player == .browser { sendBrowserMedia(action == .toggle ? "toggle" : action == .next ? "next" : "previous"); return }
         guard let track, !refreshing,
               NSRunningApplication.runningApplications(withBundleIdentifier: track.player.bundleID).isEmpty == false else { return }
         refreshing = true
         let bundleID = track.player.bundleID
         queue.async { [weak self] in
             var error: NSDictionary?
-            _ = NSAppleScript(source: "with timeout of 3 seconds\ntell application id \"\(bundleID)\" to \(action.rawValue)\nend timeout")?.executeAndReturnError(&error)
+            let command = bundleID == "org.videolan.vlc" ? (action == .toggle ? "play" : action == .next ? "next" : "previous") : action.rawValue
+            _ = NSAppleScript(source: "with timeout of 3 seconds\ntell application id \"\(bundleID)\" to \(command)\nend timeout")?.executeAndReturnError(&error)
             let failed = error != nil
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -134,6 +140,7 @@ final class NowPlaying: ObservableObject {
     }
 
     func seek(to seconds: Double) {
+        if track?.player == .browser { sendBrowserMedia("seek", position: seconds); return }
         guard let track, seconds.isFinite, track.duration > 0, !refreshing,
               !NSRunningApplication.runningApplications(withBundleIdentifier: track.player.bundleID).isEmpty else { return }
         let position = min(track.duration, max(0, seconds))
@@ -141,7 +148,8 @@ final class NowPlaying: ObservableObject {
         refreshing = true
         queue.async { [weak self] in
             var error: NSDictionary?
-            _ = NSAppleScript(source: "with timeout of 3 seconds\ntell application id \"\(bundleID)\" to set player position to \(position)\nend timeout")?.executeAndReturnError(&error)
+            let property = bundleID == "org.videolan.vlc" ? "current time" : "player position"
+            _ = NSAppleScript(source: "with timeout of 3 seconds\ntell application id \"\(bundleID)\" to set \(property) to \(position)\nend timeout")?.executeAndReturnError(&error)
             let failed = error != nil
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -150,6 +158,11 @@ final class NowPlaying: ObservableObject {
                 else { self.refresh() }
             }
         }
+    }
+    private func sendBrowserMedia(_ operation: String, position: Double? = nil) {
+        guard enabled, let media = browserMedia, media.live, position == nil || position!.isFinite else { message = "Reconnect the media tab."; return }
+        do { try BrowserBridge.write(BrowserMediaCommand(media: media, operation: operation, position: position), to: "media-command.json") }
+        catch { message = error.localizedDescription }
     }
 }
 
@@ -164,7 +177,7 @@ struct NowPlayingView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(track.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                         Text(track.artist).font(.system(size: 10)).foregroundStyle(.gray).lineLimit(1)
-                        Text("\(track.player == .music ? "Apple Music" : "Spotify") · \(track.playing ? "Playing" : "Paused")").font(.system(size: 8)).foregroundStyle(tint)
+                        Text("\(track.player == .music ? "Apple Music" : track.player.rawValue) · \(track.playing ? "Playing" : "Paused")").font(.system(size: 8)).foregroundStyle(tint)
                     }
                     Spacer(minLength: 0)
                 }
@@ -186,7 +199,7 @@ struct NowPlayingView: View {
             VStack(alignment: .leading, spacing: 7) {
                 Text("Your music, right here.").font(.system(size: 13, weight: .medium))
                 Text(media.message).font(.system(size: 10)).foregroundStyle(.gray).fixedSize(horizontal: false, vertical: true)
-                Button(media.refreshing ? "Connecting…" : media.enabled ? "Reconnect players" : "Connect Spotify / Music") { media.connect() }
+                Button(media.refreshing ? "Connecting…" : media.enabled ? "Reconnect players" : "Connect media players") { media.connect() }
                     .font(.system(size: 10)).foregroundStyle(tint).buttonStyle(.plain).disabled(media.refreshing)
                 if media.enabled { Button("Disconnect") { media.disconnect() }.font(.system(size: 9)).buttonStyle(.plain).foregroundStyle(.gray) }
             }

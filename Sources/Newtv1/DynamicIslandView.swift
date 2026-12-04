@@ -254,7 +254,7 @@ struct IslandMediaView: View {
                 HStack(spacing: 14) {
                     IslandArtwork(track: track, tint: tint).frame(width: 58, height: 58).clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(track.player == .music ? "APPLE MUSIC" : "SPOTIFY")
+                        Text(track.player == .music ? "APPLE MUSIC" : track.player.rawValue.uppercased())
                             .font(.system(size: 8, weight: .semibold, design: .monospaced)).tracking(1.6).foregroundStyle(tint.opacity(0.8))
                         Text(track.title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
                         Text(track.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)

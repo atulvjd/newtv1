@@ -52,6 +52,16 @@ struct BrowserHost {
                 let state = BrowserBridgeState(session: poll.session, updatedAt: Date(), connected: poll.connected, message: poll.message,
                     snapshot: poll.snapshot, result: poll.result ?? (previous?.session == poll.session ? previous?.result : nil))
                 try BrowserBridge.write(state, to: "state.json")
+                if poll.connected, let media = poll.media, media.session == poll.session, media.document == poll.snapshot?.document {
+                    try BrowserBridge.write(try media.validated(), to: "media.json")
+                    if let command = try? BrowserBridge.read("media-command.json", as: BrowserMediaCommand.self) {
+                        try? FileManager.default.removeItem(at: BrowserBridge.directory.appendingPathComponent("media-command.json"))
+                        if command.session == media.session, command.document == media.document, command.expiresAt > Date(), ["play", "pause", "toggle", "seek", "next", "previous"].contains(command.operation) {
+                            respondData(try BrowserBridge.encoder.encode(MediaReply(ok: true, mediaCommand: command)))
+                            continue
+                        }
+                    }
+                } else { try? FileManager.default.removeItem(at: BrowserBridge.directory.appendingPathComponent("media.json")) }
                 if poll.connected, let snapshot = poll.snapshot, let command = try? BrowserBridge.read("command.json", as: BrowserCommand.self), command.session == poll.session {
                     BrowserBridge.clearCommand() // Claim once; never replay a possibly completed mutation.
                     if (try? command.validated(for: snapshot)) != nil {
@@ -74,12 +84,14 @@ struct BrowserHost {
         } catch { respond(["ok": false, "message": error.localizedDescription]) }
     }
     private struct Poll: Decodable {
+        let media: BrowserMedia?
         let session: UUID
         let connected: Bool
         let message: String
         let snapshot: BrowserSnapshot?
         let result: BrowserActionResult?
     }
+    private struct MediaReply: Encodable { let ok: Bool; let mediaCommand: BrowserMediaCommand }
     private struct CommandReply: Encodable { let ok: Bool; let command: BrowserCommand }
     private struct UploadRequest: Decodable { let commandID: UUID; let session: UUID; let document: UUID; let index: Int }
     private static func respond(_ value: [String: Any]) {
