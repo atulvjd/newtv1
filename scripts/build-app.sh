@@ -14,6 +14,7 @@ if command -v node >/dev/null 2>&1; then
     node --check browser-extension/driver.js
     node --check browser-extension/popup.js
     node Tests/BrowserDriver/driver.test.cjs
+    node Tests/BrowserDriver/media.test.cjs
 fi
 app="dist/Newtv1.app"
 sign_identity="${NEWTV1_SIGN_IDENTITY:-}"

@@ -31,6 +31,46 @@ private func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, 
 final class CommandTests {
     let parser = CommandParser()
 
+    func testAppSkills() throws {
+        XCTAssertEqual(try AppSkill.parse("create note Tea saying Tea then coffee"), .note(title: "Tea", body: "Tea then coffee"))
+        XCTAssertEqual(try AppSkill.parse("draft mail to alex@example.com subject Hello saying Café then lunch"), .mailDraft(to: "alex@example.com", subject: "Hello", body: "Café then lunch"))
+        XCTAssertEqual(try AppSkill.parse("draft mail reply saying Thanks"), .mailReply("Thanks"))
+        XCTAssertEqual(try AppSkill.parse("next safari tab"), .safariNext)
+        XCTAssertEqual(try AppSkill.parse("previous safari tab"), .safariPrevious)
+        XCTAssertEqual(try AppSkill.parse("close safari tab"), .safariClose)
+        XCTAssertThrowsError(try AppSkill.parse("create note Empty saying "))
+        XCTAssertThrowsError(try AppSkill.parse("draft mail to Alex subject Hi saying Hello"))
+        XCTAssertThrowsError(try AppSkill.parse("draft mail reply saying " + String(repeating: "a", count: 8001)))
+        let invite = try AppSkill.parse("prepare calendar event Review tomorrow at 3 pm for thirty minutes with alex@example.com")
+        guard case .calendarInvite(let title, let start, let minutes, let email) = invite else { throw CommandError.invalid("Missing calendar draft") }
+        XCTAssertEqual(title, "Review"); XCTAssertEqual(minutes, 30); XCTAssertEqual(email, "alex@example.com")
+        XCTAssertTrue(start > Date())
+        XCTAssertThrowsError(try AppSkill.parse("prepare calendar event Review tomorrow at 3 pm for 999 minutes with alex@example.com"))
+        let skill = AppSkill.note(title: "\" & dangerous", body: "Line one\nthen shutdown")
+        let action = Action.appSkill(skill)
+        XCTAssertTrue(action.needsConfirmation)
+        XCTAssertEqual(try JSONDecoder().decode(Action.self, from: JSONEncoder().encode(action)), action)
+        XCTAssertEqual(try AppSkill.parse("unrecognized"), nil)
+    }
+
+    func testBrowserMedia() throws {
+        let session = UUID(), document = UUID()
+        func metadata(_ title: String = "YouTube", position: Double = 1, age: Double = 0) throws -> BrowserMedia {
+            let value: [String: Any] = ["session": session.uuidString, "document": document.uuidString, "title": title, "playing": true, "duration": 120, "position": position, "updatedAt": Date().addingTimeInterval(-age).timeIntervalSinceReferenceDate]
+            return try JSONDecoder().decode(BrowserMedia.self, from: JSONSerialization.data(withJSONObject: value))
+        }
+        let media = try metadata().validated()
+        XCTAssertTrue(media.live)
+        XCTAssertFalse(try metadata(age: 10).live)
+        XCTAssertThrowsError(try metadata(String(repeating: "a", count: 301)).validated())
+        XCTAssertThrowsError(try metadata(position: -1).validated())
+        let command = BrowserMediaCommand(media: media, operation: "toggle")
+        XCTAssertEqual(command.session, session); XCTAssertEqual(command.document, document)
+        XCTAssertTrue(command.expiresAt > Date()); XCTAssertTrue(command.expiresAt.timeIntervalSinceNow < 5)
+        let decoded = try JSONDecoder().decode(BrowserMediaCommand.self, from: JSONEncoder().encode(command))
+        XCTAssertEqual(decoded.operation, "toggle")
+    }
+
     func testCalendarAlerts() throws {
         let iso = ISO8601DateFormatter()
         let now = iso.date(from: "2026-11-30T10:00:00Z")!
@@ -1237,6 +1277,8 @@ struct CoreChecks {
     static func main() {
         let suite = CommandTests()
         let cases: [(String, () throws -> Void)] = [
+            ("app skills, literal drafts, attendees and review", suite.testAppSkills),
+            ("browser media freshness, bounds and document identity", suite.testBrowserMedia),
             ("single app session exclusion and release", suite.testSingleAppSession),
             ("calendar alerts, recurrence, DST, literal titles and review", suite.testCalendarAlerts),
             ("chained commands", suite.testChainedCommands),

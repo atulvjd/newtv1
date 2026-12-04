@@ -199,6 +199,9 @@ Listening starts manually. Single-request capture accepts speech directly, waits
 | Settings & files | `open settings`, `open Wi-Fi settings`, `open downloads`, `show documents`, `reveal ~/Documents` |
 | Reminders & alarms | `remind me to call Dad in ten minutes`, `set an alarm for two hours` |
 | Messages & calls | `send message to Alex saying I am on my way`, `facetime Priya`, `call 5551234` |
+| App skills | `create note Ideas saying Tea then coffee`, `draft mail to alex@example.com subject Lunch saying Shall we meet?`, `draft mail reply saying Thanks` |
+| Safari | `list safari tabs`, `next safari tab`, `previous safari tab`, `close safari tab` |
+| Calendar attendee draft | `prepare calendar event Review tomorrow at 3 pm for thirty minutes with alex@example.com` |
 | Media | `play`, `pause`, `stop music`, `shuffle music`, `repeat track`, `next song`, `play song Midnight City` |
 | Sequences | `open Safari then left half`, `wait 2 seconds`, `run focus mode` |
 | Shell | `shell pwd` — always requires on-screen approval |
@@ -295,7 +298,13 @@ For end-to-end checks after granting permissions:
 
 ### Media in the notch
 
-The **Now Playing** module shows Spotify and Apple Music track details, available album artwork, playback progress, and previous/play/pause/next controls. Click **Connect Spotify / Music** once, with your player running, and allow macOS Automation access. Reading media stays local; Spotify artwork loads from its cover URL. A playing source takes priority over a paused one. Polling runs every two seconds and never opens a closed player. Disconnect from the module menu to stop monitoring. Hide or reorder Now Playing in Notch Studio → Modules. Browser tabs, YouTube, and other players are not currently integrated.
+The **Now Playing** module shows Spotify, Apple Music, VLC and standard audio/video in an explicitly connected browser tab. Click **Connect media players** with a native player running and allow macOS Automation access. For YouTube or browser audio, reload the bundled extension after upgrading and click **Connect this tab**. Metadata stays local; Spotify artwork loads from its cover URL. A playing source takes priority over a paused one (connected browser first). Native polling never opens a closed player. Browser metadata expires after six seconds; controls are bound to the connected document and expire after four seconds. Disconnect from the module menu to stop monitoring.
+
+Browser controls support play/pause and seeking for standard HTML media; next/previous buttons work on YouTube when its corresponding controls exist. Protected players, media inside frames, other sites' playlists and disconnected tabs are unsupported. Browser titles use the page title; browser/VLC artwork is unavailable. Basic voice media commands also target a playing connected browser tab when media monitoring is enabled, otherwise a running native player; VLC uses its public AppleScript interface. Shuffle/repeat remain Music/Spotify features. Browser command dispatch is reported as queued, without claiming playback was verified.
+
+App skills always require review. Notes creates an escaped rich-text note. Mail opens an editable draft or replies to exactly one selected message; it never sends. Safari commands operate on its front window. Calendar attendee commands prepare a private temporary `.ics` file and open Calendar's import dialog for review and saving. EventKit cannot write attendees; Newtv1 does not send invitations or verify whether Calendar imports the attendee. Automation access is requested by macOS per controlled app.
+
+Answers in the notch preserve inline bold, italics, code and clickable HTTP/HTTPS citations. Pages avoid scrolling; **Copy** copies the full answer and **Ask a follow-up** starts voice input using the current conversation context. Full block layouts such as tables remain best viewed using **Full answer**.
 
 ## Version 0.6 utilities and companion expansion
 
