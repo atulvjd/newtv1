@@ -30,6 +30,7 @@ final class LocalPlanner: NSObject, URLSessionTaskDelegate {
         wait SECONDS (0-30), run WORKFLOW_NAME.
         Additional system commands: \(SystemCommand.plannerCommands).
         Workspace commands: \(CommandParser.workspaceCommands)
+        App skills: \(AppSkill.plannerCommands)
         One atomic command per array element. Never output shell commands or invent abilities.
         You cannot see the screen, inspect files, or verify outcomes. Do not invent target numbers.
         Use click LABEL only when the user specifies that label. Do not guess email recipients or send messages.

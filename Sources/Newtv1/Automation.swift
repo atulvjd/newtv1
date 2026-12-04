@@ -280,6 +280,7 @@ final class Automation {
             guard (1...31_536_000).contains(seconds) else { throw Newtv1Failure("Choose an alarm within the next year.") }
             return try await alerts.perform(.create(AlertSchedule(title: "Alarm", date: Date().addingTimeInterval(Double(seconds)))))
         case .alert(let command): return try await alerts.perform(command)
+        case .appSkill(let skill): return try await performAppSkill(skill)
         case .message(let recipient, let body):
             let script = "tell application \"Messages\"\nset targetService to first service whose service type is iMessage\nset targetBuddy to buddy \(appleScriptString(recipient)) of targetService\nsend \(appleScriptString(body)) to targetBuddy\nend tell"
             _ = try await runner.run("/usr/bin/osascript", ["-e", script])

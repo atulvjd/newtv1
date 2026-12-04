@@ -253,6 +253,7 @@ public final class OpenAIBrain: NSObject, URLSessionTaskDelegate {
         wait SECONDS (0-30), run WORKFLOW_NAME.
         Additional system commands: \(SystemCommand.plannerCommands).
         Workspace commands: \(CommandParser.workspaceCommands)
+        App skills: \(AppSkill.plannerCommands)
         Never generate shell commands. You cannot see the screen or inspect files. Never invent target numbers or labels.
         Never infer recipients or send communications. If missing details prevent an action, return answer asking for those details.
         For current information or web lookups, return search and a search_query, with no commands.

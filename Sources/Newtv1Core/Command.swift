@@ -24,6 +24,7 @@ public enum Action: Equatable, Sendable, Codable {
     case volume(Int), mute(Bool), screenshot, lock, sleep, restart, shutdown
     case reminder(String, Int?), alarm(Int)
     case alert(AlertCommand)
+    case appSkill(AppSkill)
     case message(recipient: String, body: String), call(recipient: String, video: Bool)
     case media(MediaAction)
     case findFiles(String)
@@ -37,6 +38,7 @@ public enum Action: Equatable, Sendable, Codable {
         case .quitApp, .shell, .lock, .sleep, .restart, .shutdown, .reminder, .alarm, .message, .call, .workspace, .file: return true
         case .system(let command): return command.needsConfirmation
         case .alert(let command): if case .show = command { return false }; return true
+        case .appSkill: return true
         default: return false
         }
     }
@@ -73,6 +75,7 @@ public enum Action: Equatable, Sendable, Codable {
         case .reminder(let title, let seconds): return seconds.map { "Remind: \(title) in \($0) seconds" } ?? "Remind: \(title)"
         case .alarm(let seconds): return "Set an alarm in \(seconds) seconds"
         case .alert(let command): return command.summary
+        case .appSkill(let skill): return skill.summary
         case .message(let recipient, let body): return "Message \(recipient): “\(body)”"
         case .call(let recipient, let video): return "Start \(video ? "FaceTime" : "phone") call with \(recipient)"
         case .media(let command): return command.summary
@@ -124,7 +127,7 @@ public struct CommandParser {
         var remaining = text
         while true {
             let literal = ["type ", "write ", "dictate ", "shell ", "search for ", "search ", "message ", "send message to ", "remind me to ", "set a reminder to ", "set reminder ", "find file", "copy file ", "move file ", "rename file ", "trash file ", "play song ", "play music "].contains { remaining.lowercased().hasPrefix($0) }
-            let alertLiteral = ["remind me ", "cancel alert ", "cancel reminder ", "cancel alarm ", "snooze alert ", "snooze reminder ", "snooze alarm "].contains(where: remaining.lowercased().hasPrefix)
+            let alertLiteral = ["prepare calendar event ", "create note ", "draft mail ", "remind me ", "cancel alert ", "cancel reminder ", "cancel alarm ", "snooze alert ", "snooze reminder ", "snooze alarm "].contains(where: remaining.lowercased().hasPrefix)
             if !literal, !alertLiteral, remaining.lowercased().hasSuffix(" then") { throw CommandError.invalid("Add a command after “then”.") }
             if !literal, !alertLiteral, let separator = remaining.range(of: " then ", options: .caseInsensitive) {
                 pieces.append(String(remaining[..<separator.lowerBound]))
@@ -200,6 +203,7 @@ public struct CommandParser {
         }
         if let command = try SystemCommand.parse(text) { return .system(command) }
         if let command = try AlertCommand.parse(text) { return .alert(command) }
+        if let skill = try AppSkill.parse(text) { return .appSkill(skill) }
         if let operation = try FileAction.parse(text) { return .file(operation) }
         for prefix in ["type ", "write ", "dictate "] {
             if let value = argument(prefix) { return .typeText(value) }
