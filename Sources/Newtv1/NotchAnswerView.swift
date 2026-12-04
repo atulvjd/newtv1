@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct NotchAnswerView: View {
     @ObservedObject var model: AppModel
@@ -13,7 +14,17 @@ struct NotchAnswerView: View {
                     Button { model.notchAnswer = nil } label: { Image(systemName: "xmark.circle.fill") }.help("Dismiss answer")
                 }
                 Text(answer.question).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
-                Text(pages[index]).font(.system(size: 14)).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+                Text(pages[index])
+                    .font(.system(size: 14)).lineSpacing(4).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    .environment(\.openURL, OpenURLAction { url in
+                        guard ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else { return .discarded }
+                        return .systemAction
+                    })
+                HStack {
+                    Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(answer.markdown, forType: .string) }
+                    Button("Ask a follow-up") { model.askNotchFollowUp() }.disabled(model.busy || model.pending != nil)
+                    Spacer()
+                }.font(.system(size: 11))
                 HStack {
                     if pages.count > 1 {
                         Button { model.notchAnswerPage = index - 1 } label: { Image(systemName: "chevron.left") }.disabled(index == 0).help("Previous page")
@@ -26,19 +37,21 @@ struct NotchAnswerView: View {
             }.padding(18).background(IslandFinish.card, in: RoundedRectangle(cornerRadius: 22))
         }
     }
-    private func chunks(_ text: String) -> [String] {
-        var result: [String] = []; var page = ""
-        for word in text.split(whereSeparator: \.isWhitespace) {
-            // Bound each page even when an answer contains a very long URL or token.
-            for part in stride(from: 0, to: word.count, by: 320) {
-                let start = word.index(word.startIndex, offsetBy: part)
-                let end = word.index(start, offsetBy: min(320, word.count - part))
-                let token = String(word[start..<end])
-                if page.count + token.count + 1 > 360, !page.isEmpty { result.append(page); page = "" }
-                page += (page.isEmpty ? "" : " ") + token
+    private func chunks(_ text: String) -> [AttributedString] {
+        let formatted = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+        var result: [AttributedString] = []
+        var start = formatted.startIndex
+        while start < formatted.endIndex {
+            var end = start
+            var count = 0
+            var lines = 1
+            while end < formatted.endIndex && count < 360 && lines <= 7 {
+                if formatted.characters[end] == "\n" { lines += 1 }
+                end = formatted.characters.index(after: end)
+                count += 1
             }
+            result.append(AttributedString(formatted[start..<end])); start = end
         }
-        if !page.isEmpty { result.append(page) }
-        return result.isEmpty ? [text] : result
+        return result.isEmpty ? [AttributedString("")] : result
     }
 }

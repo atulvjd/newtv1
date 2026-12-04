@@ -352,6 +352,13 @@ final class AppModel: ObservableObject {
         guard !capturingScreen else { return }
         startListening(hold: false)
     }
+    func askNotchFollowUp() {
+        guard !busy, pending == nil, !capturingScreen else { return }
+        assistantMode = .talk
+        cancelListening()
+        startListening(hold: false)
+        armedByHotkey = true
+    }
 
     func testSpeech() {
         cancelListening()
