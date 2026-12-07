@@ -1,8 +1,12 @@
 import SwiftUI
 import AppKit
+import Newtv1Core
+
+private typealias AnswerState<Value> = SwiftUI.State<Value>
 
 struct NotchAnswerView: View {
     @ObservedObject var model: AppModel
+    @AnswerState private var copied = false
     var body: some View {
         if let answer = model.notchAnswer {
             let pages = chunks(answer.markdown)
@@ -21,7 +25,10 @@ struct NotchAnswerView: View {
                         return .systemAction
                     })
                 HStack {
-                    Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(answer.markdown, forType: .string) }
+                    Button(copied ? "Copied ✓" : "Copy") {
+                        NSPasteboard.general.clearContents()
+                        copied = NSPasteboard.general.setString(answer.markdown, forType: .string)
+                    }.accessibilityLabel(copied ? "Answer copied" : "Copy full answer")
                     Button("Ask a follow-up") { model.askNotchFollowUp() }.disabled(model.busy || model.pending != nil)
                     Spacer()
                 }.font(.system(size: 11))
@@ -35,23 +42,11 @@ struct NotchAnswerView: View {
                     Button("Full answer ↗") { model.openCommandCenter(page: .brain) }
                 }.font(.system(size: 11))
             }.padding(18).background(IslandFinish.card, in: RoundedRectangle(cornerRadius: 22))
+                .onChange(of: answer.id) { _ in copied = false }
         }
     }
     private func chunks(_ text: String) -> [AttributedString] {
         let formatted = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
-        var result: [AttributedString] = []
-        var start = formatted.startIndex
-        while start < formatted.endIndex {
-            var end = start
-            var count = 0
-            var lines = 1
-            while end < formatted.endIndex && count < 360 && lines <= 7 {
-                if formatted.characters[end] == "\n" { lines += 1 }
-                end = formatted.characters.index(after: end)
-                count += 1
-            }
-            result.append(AttributedString(formatted[start..<end])); start = end
-        }
-        return result.isEmpty ? [AttributedString("")] : result
+        return AnswerPagination.pages(formatted)
     }
 }

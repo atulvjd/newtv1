@@ -31,6 +31,22 @@ private func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, 
 final class CommandTests {
     let parser = CommandParser()
 
+    func testAnswerPagination() throws {
+        let markdown = "**A short answer.** " + String(repeating: "Café 👩🏽‍💻 and tea. ", count: 50) + " [Read the source](https://example.com/guide)\n" + String(repeating: "\n", count: 25) + String(repeating: "x", count: 800)
+        let answer = try AttributedString(markdown: markdown, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+        let pages = AnswerPagination.pages(answer)
+        XCTAssertTrue(pages.count > 4)
+        XCTAssertEqual(pages.map { String($0.characters) }.joined(), String(answer.characters))
+        XCTAssertTrue(pages.allSatisfy { !$0.characters.isEmpty && $0.characters.count <= 281 })
+        let links = pages.flatMap { $0.runs.compactMap { $0.link } }
+        XCTAssertTrue(links.contains(URL(string: "https://example.com/guide")!))
+        XCTAssertEqual(AnswerPagination.pages(AttributedString("")).count, 1)
+        let words = AnswerPagination.pages(AttributedString(String(repeating: "hello world ", count: 30)), characterLimit: 45)
+        XCTAssertTrue(words.dropLast().allSatisfy { $0.characters.last?.isWhitespace == true })
+        let extreme = AnswerPagination.pages(AttributedString("👩🏽‍💻\n\nHello"), characterLimit: -1, lineLimit: 0)
+        XCTAssertEqual(extreme.map { String($0.characters) }.joined(), "👩🏽‍💻\n\nHello")
+    }
+
     func testAppSkills() throws {
         XCTAssertEqual(try AppSkill.parse("create note Tea saying Tea then coffee"), .note(title: "Tea", body: "Tea then coffee"))
         XCTAssertEqual(try AppSkill.parse("draft mail to alex@example.com subject Hello saying Café then lunch"), .mailDraft(to: "alex@example.com", subject: "Hello", body: "Café then lunch"))
@@ -1277,6 +1293,7 @@ struct CoreChecks {
     static func main() {
         let suite = CommandTests()
         let cases: [(String, () throws -> Void)] = [
+            ("notch answer pagination preserves Unicode, whitespace and citations", suite.testAnswerPagination),
             ("app skills, literal drafts, attendees and review", suite.testAppSkills),
             ("browser media freshness, bounds and document identity", suite.testBrowserMedia),
             ("single app session exclusion and release", suite.testSingleAppSession),
