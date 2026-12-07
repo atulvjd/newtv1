@@ -58,7 +58,7 @@ final class CloudSpeechRecorder {
         recording = true
         lastAudioSample = now
         onTranscribing?(false)
-        onStatus?("Listening · pause for \(String(format: "%.1f", silenceDuration)) seconds to send")
+        onStatus?(hold ? "Listening while held · release ⌥ Space to send" : "Listening · pause for \(String(format: "%.1f", silenceDuration)) seconds to send")
         timer = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
@@ -85,7 +85,7 @@ final class CloudSpeechRecorder {
         case .speaking:
             onStatus?("Hearing you…")
         case .pausing:
-            onStatus?("Waiting for your pause…")
+            onStatus?(hold ? "Still listening · release ⌥ Space when finished" : "Waiting for your pause…")
         default:
             break
         }

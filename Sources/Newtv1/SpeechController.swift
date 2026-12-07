@@ -215,7 +215,7 @@ final class SpeechController: ObservableObject {
                     }
                 })
         } catch { fail("Microphone or voice detection could not start: " + error.localizedDescription); return }
-        status = "Listening · pause for \(String(format: "%.1f", silenceDuration)) seconds to send"
+        status = submitsOnPause ? "Listening · pause for \(String(format: "%.1f", silenceDuration)) seconds to send" : "Listening while held · release ⌥ Space to send"
     }
 
     private var joinedText: String {
@@ -235,7 +235,7 @@ final class SpeechController: ObservableObject {
         case .speaking:
             setStatus("Hearing you…")
         case .pausing:
-            setStatus("Waiting for you to finish…")
+            setStatus(submitsOnPause ? "Waiting for you to finish…" : "Still listening · release ⌥ Space when finished")
         default:
             break
         }
