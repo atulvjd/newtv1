@@ -136,7 +136,7 @@ struct DynamicIslandView: View {
     @ViewBuilder private var content: some View {
         switch section {
         case .voice:
-            if speaker.speaking, !speaker.caption.isEmpty, UserDefaults.standard.object(forKey: "spokenCaptions") as? Bool ?? true {
+            if speaker.speaking, model.error == nil, model.pending == nil, !speaker.caption.isEmpty, UserDefaults.standard.object(forKey: "spokenCaptions") as? Bool ?? true {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("NEWT", systemImage: "waveform").font(.system(size: 9, weight: .semibold)).tracking(1.5).foregroundStyle(IslandFinish.violet)
                     Text(speaker.caption).font(.system(size: 18, weight: .medium, design: .rounded)).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
@@ -144,7 +144,7 @@ struct DynamicIslandView: View {
                 }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
                     .background(IslandFinish.card, in: RoundedRectangle(cornerRadius: 22))
             } else {
-            if model.notchAnswer != nil, !speech.isListening, !speech.isTranscribing, !model.busy {
+            if model.notchAnswer != nil, model.error == nil, model.pending == nil, !model.speechStarting, !model.capturingScreen, !speech.isListening, !speech.isTranscribing, !model.busy {
                 NotchAnswerView(model: model)
             } else {
             VStack(alignment: .leading, spacing: 10) {
@@ -160,9 +160,18 @@ struct DynamicIslandView: View {
                 }.foregroundStyle(.white.opacity(0.4))
                 Text(model.error != nil ? "Let’s get this sorted." : model.busy ? "Making it happen." : speech.isTranscribing ? "Putting words together." : speech.isListening ? "Go ahead. I’m listening." : speaker.speaking ? "Here’s what I found." : "A little help, right here.")
                     .font(.system(size: 25, weight: .semibold, design: .rounded)).tracking(-0.7)
-                Text(model.error ?? (speech.isTranscribing ? "Microphone off. Preparing your request…" : speech.transcript.isEmpty ? "Speak naturally. Pause for two seconds to send." : speech.transcript))
+                Text(model.error ?? (speech.isTranscribing ? "Microphone off. Preparing your request…" : speech.transcript.isEmpty ? captureHint : speech.transcript))
                     .font(.system(size: 13)).foregroundStyle(model.error != nil ? .orange : .white.opacity(0.5)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
-                if model.error != nil { Button("View details") { model.openCommandCenter(page: model.accessibilityIssue ? .settings : .companion) }.font(.system(size: 11, weight: .medium)).foregroundStyle(tint) }
+                if model.error != nil {
+                    HStack {
+                        Button("View details") { model.openCommandCenter(page: model.accessibilityIssue ? .settings : .companion) }
+                        if !model.capturedVoiceCommand.isEmpty, !model.accessibilityIssue {
+                            Button("Retry last voice request") { model.retryVoiceTranscript(model.capturedVoiceCommand) }
+                                .help("Retry: “\(model.capturedVoiceCommand)”")
+                                .disabled(model.busy || model.pending != nil || speech.isListening || model.speechStarting || model.capturingScreen)
+                        }
+                    }.font(.system(size: 11, weight: .medium)).foregroundStyle(tint)
+                }
                 if speech.isCapturing, config.showWaveform { ListeningRibbon(level: speech.level, tint: tint, animated: config.animations).frame(height: 20) }
                 if !speech.isListening, !speech.isTranscribing, !model.busy, model.error == nil {
                     if let activity = model.activities.first, activity.date.timeIntervalSinceNow > -30 {
@@ -200,16 +209,27 @@ struct DynamicIslandView: View {
 
     private var footer: some View {
         HStack(spacing: 10) {
-            Button { model.toggleListening() } label: {
-                Label(model.speechStarting ? "Cancel startup" : speech.isTranscribing ? "Cancel transcription" : speech.isListening ? "Stop listening" : "Start listening", systemImage: speech.isListening ? "stop.fill" : "mic.fill")
+            Button {
+                if model.pending != nil { model.openCommandCenter(page: .control) }
+                else if model.busy { model.stop() }
+                else { model.toggleListening() }
+            } label: {
+                Label(model.pending != nil ? "Review request" : model.busy ? "Stop task" : model.speechStarting ? "Cancel startup" : speech.isTranscribing ? "Cancel transcription" : speech.isListening ? "Cancel listening" : "Start listening", systemImage: model.pending != nil ? "checklist" : model.busy || speech.isListening ? "stop.fill" : "mic.fill")
                     .font(.system(size: 12, weight: .semibold)).foregroundStyle(foreground).frame(maxWidth: .infinity).frame(height: 40)
                     .background(tint, in: Capsule())
-            }
+            }.disabled(model.capturingScreen)
             Button { model.stop(); speech.stop() } label: { Image(systemName: "stop.fill").font(.system(size: 11)).frame(width: 38, height: 38).background(.white.opacity(0.09), in: Circle()) }.help("Stop all actions")
             Button { model.openCommandCenter(page: .companion) } label: { Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .medium)).frame(width: 38, height: 38).background(.white.opacity(0.09), in: Circle()) }.help("Open Newt workspace")
         }
         .padding(.top, 12)
         .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.065)).frame(height: 0.5) }
+    }
+
+    private var captureHint: String {
+        if speech.isCapturing {
+            return speech.submitsOnPause ? "Speak naturally. Pause for \(String(format: "%.1f", model.speechPauseDuration)) seconds to send." : "Keep ⌥ Space held while speaking. Release to run your request."
+        }
+        return model.pushToTalk ? "Hold ⌥ Space to speak. Release to run your request." : "Start listening, then speak naturally."
     }
 
     private func quickAction(_ title: String, icon: String, command: String) -> some View {
