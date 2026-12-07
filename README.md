@@ -1,5 +1,7 @@
 # Newtv1
 
+The notch prioritizes new errors, review requests and microphone startup over previous answers. Its primary button offers **Review request** or **Stop task** when appropriate. Hold-to-talk hints explicitly say to release ⌥ Space; pause-to-send mode displays your configured pause duration. **Retry last voice request** is available in the notch after an error, uses the existing captured transcript, and retains normal action reviews. Hover to inspect the transcript before retrying. It never retries automatically. Notch answer pages preserve Unicode and citation links, prefer word boundaries, and show **Copied ✓** after a successful copy.
+
 A native macOS voice control app built with SwiftUI, Speech, Accessibility, and Quartz. No JavaScript runtime, cloud account, or API key required for the built-in commands.
 
 Version **0.13.2** prevents duplicate app sessions. Opening another development, installed or DMG copy activates the running copy instead of registering a second voice shortcut. A per-user process lock is acquired before services start and released automatically on exit or crash. Quit the running version before launching an updated build.
