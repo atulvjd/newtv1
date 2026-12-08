@@ -31,6 +31,23 @@ private func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, 
 final class CommandTests {
     let parser = CommandParser()
 
+    func testInteractiveReviewPolicy() throws {
+        let routine: [Action] = [.openApp("Safari"), .window("left half"), .volume(40), .system(.appearance(.dark))]
+        let original = CommandPlan(transcript: "Open Safari", actions: routine, requiresReview: true)
+        XCTAssertTrue(original.needsConfirmation)
+        XCTAssertFalse(original.forInteractiveRequest().needsConfirmation)
+        XCTAssertEqual(original.forInteractiveRequest().actions, routine)
+        for action: Action in [.shell("pwd"), .shutdown, .message(recipient: "Alex", body: "Hi"), .typeText("Send"), .click("Delete"), .shortcut("command return"), .openURL("https://example.com"), .appSkill(.mailReply("Hello")), .system(.wifi(false))] {
+            let plan = CommandPlan(transcript: "request", actions: [.openApp("Safari"), action], requiresReview: true)
+            XCTAssertTrue(plan.forInteractiveRequest().needsConfirmation)
+        }
+        XCTAssertTrue(CommandPlan(transcript: "empty", actions: [], requiresReview: true).forInteractiveRequest().requiresReview)
+        let model = try JSONDecoder().decode(ModelPlan.self, from: Data(#"{"commands":["open Safari"],"explanation":"Open Safari"}"#.utf8))
+        let plan = try model.validated(transcript: "Please open Safari", workflows: [])
+        XCTAssertTrue(plan.requiresReview)
+        XCTAssertFalse(plan.forInteractiveRequest().needsConfirmation)
+    }
+
     func testAnswerPagination() throws {
         let markdown = "**A short answer.** " + String(repeating: "Café 👩🏽‍💻 and tea. ", count: 50) + " [Read the source](https://example.com/guide)\n" + String(repeating: "\n", count: 25) + String(repeating: "x", count: 800)
         let answer = try AttributedString(markdown: markdown, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
@@ -1268,14 +1285,15 @@ final class CommandTests {
         let screen = CGRect(x: -1512, y: 200, width: 1512, height: 982)
         let layout = NotchGeometry.calculate(screen: screen, hardwareWidth: 190, hardwareHeight: 38, expanded: true, configuration: config)
         XCTAssertEqual(layout.frame.width, 440)
-        XCTAssertEqual(layout.frame.height, 267)
+        XCTAssertEqual(layout.frame.height, 296)
         XCTAssertEqual(layout.frame.midX, screen.midX)
         XCTAssertEqual(layout.frame.maxY, screen.maxY)
         config.hiddenSections = []
         let full = NotchGeometry.calculate(screen: screen, hardwareWidth: 190, hardwareHeight: 38, expanded: true, configuration: config)
         XCTAssertEqual(full.frame, layout.frame)
         let measured = NotchGeometry.calculate(screen: screen, hardwareWidth: 190, hardwareHeight: 38, expanded: true, configuration: config, measuredGridHeight: 250)
-        XCTAssertEqual(measured.frame.height, 417)
+        XCTAssertEqual(measured.frame.height, 446)
+        XCTAssertTrue(measured.frame.height >= 38 + 250 + 28 + 32 + 52 + 34)
         let small = NotchGeometry.calculate(screen: CGRect(x: 0, y: 0, width: 320, height: 240), hardwareWidth: 100, hardwareHeight: 0, expanded: true, configuration: config)
         XCTAssertTrue(small.frame.width <= 304)
         XCTAssertTrue(small.frame.minY >= 16)
@@ -1293,6 +1311,7 @@ struct CoreChecks {
     static func main() {
         let suite = CommandTests()
         let cases: [(String, () throws -> Void)] = [
+            ("interactive low-risk plans skip review while consequential plans retain it", suite.testInteractiveReviewPolicy),
             ("notch answer pagination preserves Unicode, whitespace and citations", suite.testAnswerPagination),
             ("app skills, literal drafts, attendees and review", suite.testAppSkills),
             ("browser media freshness, bounds and document identity", suite.testBrowserMedia),
