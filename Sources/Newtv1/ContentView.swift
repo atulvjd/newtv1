@@ -17,6 +17,12 @@ struct ContentView: View {
     @ViewState private var keyMessage: String?
     @ViewState private var navigationSearch = ""
     @ViewState private var settingsTab = "Setup"
+    @ViewState private var moreTools = false
+    @ViewState private var backPages: [AppPage] = []
+    @ViewState private var forwardPages: [AppPage] = []
+    @ViewState private var lastPage: AppPage = .companion
+    @ViewState private var restoringNavigation = false
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         HStack(spacing: 0) {
@@ -43,7 +49,9 @@ struct ContentView: View {
                         case .utilities: UtilitiesView(model: model)
                         case .system: SystemControlsView(model: model, system: model.automation.system)
                         case .routines: RoutinesView(model: model, store: model.routines)
-                        case .companion: CompanionView(model: model, speech: speech, speaker: model.speaker)
+                        case .companion:
+                            homeShortcuts
+                            CompanionView(model: model, speech: speech, speaker: model.speaker)
                         case .control: commandCenter
                         case .brain: brain
                         case .jobs: AgentJobsView(model: model)
@@ -74,6 +82,81 @@ struct ContentView: View {
         .sheet(item: $model.pending, onDismiss: { model.reviewSheetDismissed() }) { plan in confirmation(plan) }
         .sheet(isPresented: $newWorkflow) { WorkflowEditor(model: model, workflow: nil) }
         .sheet(item: $editingWorkflow) { workflow in WorkflowEditor(model: model, workflow: workflow) }
+        .onAppear { lastPage = model.page }
+        .onChange(of: model.page) { page in
+            if restoringNavigation { restoringNavigation = false }
+            else { backPages = Array((backPages + [lastPage]).suffix(30)); forwardPages = [] }
+            lastPage = page
+            if page.workspaceGroup == "Tools" { moreTools = true }
+        }
+        .background {
+            Button("") { searchFocused = true }.keyboardShortcut("k", modifiers: .command).hidden().accessibilityHidden(true)
+        }
+    }
+
+    private struct SettingDestination {
+        let title: String
+        let tab: String
+        let icon: String
+        let keywords: String
+    }
+    private var settingMatches: [SettingDestination] {
+        let query = navigationSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return [] }
+        return [
+            SettingDestination(title: "Feature setup", tab: "Setup", icon: "checklist", keywords: "setup onboarding start configure features"),
+            SettingDestination(title: "Voice & microphone", tab: "Voice", icon: "mic", keywords: "voice microphone speech language wake word hold shortcut pause listening"),
+            SettingDestination(title: "AI accounts & models", tab: "AI", icon: "sparkles", keywords: "ai models openai chatgpt gemini key account brain"),
+            SettingDestination(title: "Permissions & access", tab: "Access", icon: "hand.raised", keywords: "permission accessibility screen recording camera microphone health access signing"),
+            SettingDestination(title: "Privacy & memory", tab: "Privacy", icon: "lock", keywords: "privacy memory history data retention"),
+            SettingDestination(title: "Updates & local AI", tab: "Advanced", icon: "arrow.down.circle", keywords: "updates installer dmg download advanced local offline ollama")
+        ].filter { $0.title.localizedCaseInsensitiveContains(query) || $0.keywords.localizedCaseInsensitiveContains(query) }
+    }
+    private func matches(_ page: AppPage) -> Bool {
+        let query = navigationSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        return query.isEmpty || page.workspaceTitle.localizedCaseInsensitiveContains(query) || page.rawValue.localizedCaseInsensitiveContains(query) || page.navigationKeywords.localizedCaseInsensitiveContains(query)
+    }
+    private func openSetting(_ tab: String) {
+        settingsTab = tab; model.page = .settings; searchFocused = false
+        navigationSearch = ""
+    }
+    private func openFirstSearchResult() {
+        if let setting = settingMatches.first { openSetting(setting.tab) }
+        else if let page = AppPage.allCases.first(where: matches) { model.page = page; searchFocused = false; navigationSearch = "" }
+    }
+    private func goBack() {
+        guard let page = backPages.popLast() else { return }
+        forwardPages.append(model.page); restoringNavigation = true; model.page = page
+    }
+    private func goForward() {
+        guard let page = forwardPages.popLast() else { return }
+        backPages.append(model.page); restoringNavigation = true; model.page = page
+    }
+    private var homeShortcuts: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Your Mac, at a glance").font(.system(size: 20, weight: .semibold, design: .rounded))
+                    Text("Talk to Newt below, or jump to a common task.").font(.system(size: 12)).foregroundStyle(muted)
+                }
+                Spacer()
+                Button("Settings") { openSetting("Setup") }.buttonStyle(WorkspaceButtonStyle())
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 12)], spacing: 12) {
+                homeCard("Voice settings", detail: model.pushToTalk ? "Hold ⌥ Space to talk" : "Pause to send your request", icon: "mic") { openSetting("Voice") }
+                homeCard("Permissions", detail: model.accessibility && model.microphone && model.speechPermission ? "Core grants are enabled" : "Finish voice & Mac access", icon: "hand.raised") { openSetting("Access") }
+                homeCard("Customize notch", detail: "Appearance, layout & activities", icon: "rectangle.topthird.inset.filled") { model.page = .notch }
+            }
+        }
+    }
+    private func homeCard(_ title: String, detail: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack { Image(systemName: icon).font(.system(size: 18)).foregroundStyle(accent); Spacer(); Image(systemName: "arrow.up.right").font(.system(size: 10)).foregroundStyle(muted) }
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(detail).font(.system(size: 11)).foregroundStyle(muted).lineLimit(2).frame(minHeight: 30, alignment: .topLeading)
+            }.padding(18).frame(maxWidth: .infinity, alignment: .leading).workspaceCard()
+        }.buttonStyle(.plain)
     }
 
     private var sidebar: some View {
@@ -89,7 +172,8 @@ struct ContentView: View {
             }.padding(.horizontal, 20).padding(.top, 37).padding(.bottom, 18)
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(muted)
-                TextField("Find a page", text: $navigationSearch).textFieldStyle(.plain).font(.system(size: 12)).accessibilityLabel("Find a workspace page")
+                TextField("Search pages & settings", text: $navigationSearch).textFieldStyle(.plain).font(.system(size: 12)).focused($searchFocused).accessibilityLabel("Search pages and settings, Command K")
+                    .onSubmit { openFirstSearchResult() }
                 if !navigationSearch.isEmpty { Button { navigationSearch = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(muted) }.buttonStyle(.plain).help("Clear page search") }
             }.padding(10).background(WorkspaceTheme.background.opacity(0.7), in: RoundedRectangle(cornerRadius: 9)).padding(.horizontal, 16).padding(.bottom, 14)
             Button { settingsTab = "Setup"; model.page = .settings } label: {
@@ -97,8 +181,8 @@ struct ContentView: View {
             }.buttonStyle(WorkspaceButtonStyle()).padding(.horizontal, 16).padding(.top, 8)
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 13) {
-                    ForEach(navigationSearch.isEmpty ? ["Workspace", "Tools", "Personalize"] : ["Workspace", "Tools", "Personalize", "App"], id: \.self) { group in
-                        let pages = AppPage.allCases.filter { $0.workspaceGroup == group && (navigationSearch.isEmpty || $0.workspaceTitle.localizedCaseInsensitiveContains(navigationSearch) || $0.rawValue.localizedCaseInsensitiveContains(navigationSearch)) }
+                    ForEach(navigationSearch.isEmpty ? ["Workspace", "Personalize"] : ["Workspace", "Tools", "Personalize", "App"], id: \.self) { group in
+                        let pages = AppPage.allCases.filter { $0.workspaceGroup == group && matches($0) }
                         if !pages.isEmpty {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(group.uppercased()).font(.system(size: 9, weight: .medium)).tracking(1.3).foregroundStyle(muted.opacity(0.7)).padding(.horizontal, 14).padding(.bottom, 5)
@@ -106,7 +190,20 @@ struct ContentView: View {
                             }
                         }
                     }
-                    if !navigationSearch.isEmpty, !AppPage.allCases.contains(where: { $0.workspaceTitle.localizedCaseInsensitiveContains(navigationSearch) || $0.rawValue.localizedCaseInsensitiveContains(navigationSearch) }) {
+                    if navigationSearch.isEmpty {
+                        DisclosureGroup(isExpanded: $moreTools) {
+                            ForEach(AppPage.allCases.filter { $0.workspaceGroup == "Tools" }, id: \.self) { page in navigationRow(page) }
+                        } label: { Label("More tools", systemImage: "square.grid.2x2").font(.system(size: 12, weight: .medium)).foregroundStyle(muted) }
+                            .padding(.horizontal, 10)
+                    } else if !settingMatches.isEmpty {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("SETTINGS").font(.system(size: 9, weight: .medium)).tracking(1.3).foregroundStyle(muted)
+                            ForEach(settingMatches, id: \.tab) { item in
+                                Button { openSetting(item.tab) } label: { Label(item.title, systemImage: item.icon).font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 7) }.buttonStyle(.plain)
+                            }
+                        }.padding(14)
+                    }
+                    if !navigationSearch.isEmpty, !AppPage.allCases.contains(where: matches), settingMatches.isEmpty {
                         Text("No matching pages").font(.system(size: 12)).foregroundStyle(muted).padding(14)
                     }
                 }.padding(.horizontal, 12).padding(.bottom, 18)
@@ -150,6 +247,8 @@ struct ContentView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
+            Button { goBack() } label: { Image(systemName: "chevron.left").frame(width: 24, height: 28) }.buttonStyle(.plain).disabled(backPages.isEmpty).help("Back · ⌘[").accessibilityLabel("Go back").keyboardShortcut("[", modifiers: .command)
+            Button { goForward() } label: { Image(systemName: "chevron.right").frame(width: 24, height: 28) }.buttonStyle(.plain).disabled(forwardPages.isEmpty).help("Forward · ⌘]").accessibilityLabel("Go forward").keyboardShortcut("]", modifiers: .command)
             Text(model.page.workspaceGroup).foregroundStyle(muted)
             Image(systemName: "chevron.right").font(.system(size: 8)).foregroundStyle(muted.opacity(0.5))
             Text(model.page.workspaceTitle).fontWeight(.medium)
@@ -302,7 +401,7 @@ struct ContentView: View {
 
     private var settings: some View {
         VStack(alignment: .leading, spacing: 24) {
-            WorkspaceHeading(title: "Make yourself at home.", subtitle: "Fine-tune your voice, connections, and the way Newt works.")
+            WorkspaceHeading(title: "Settings", subtitle: "Choose a category below, or press ⌘K to find a setting.")
             WorkspaceTabs(items: ["Setup", "Voice", "AI", "Access", "Privacy", "Advanced"], selection: $settingsTab)
             switch settingsTab {
             case "Setup": featureSetup
@@ -324,7 +423,7 @@ struct ContentView: View {
             setupLink("Voice", icon: "mic", status: model.microphone && model.speechPermission ? "Permissions granted" : "Permissions needed",
                       detail: "Choose recognition language, listening behavior, and your wake phrase.") { settingsTab = "Voice" }
             setupLink("AI answers and plans", icon: "sparkles", status: model.keyConfigured ? "Account configured" : "Account setup needed",
-                      detail: "Choose your provider and model. Generated action plans keep their review step.") { settingsTab = "AI" }
+                      detail: "Choose your provider and model. Routine interactive requests run directly; higher-impact plans retain review.") { settingsTab = "AI" }
             setupLink("Screen reading", icon: "text.viewfinder", status: "Configure access",
                       detail: "Set up Screen Recording for local OCR and optional sharing of one screenshot.") { settingsTab = "Access" }
             setupLink("Browser integration", icon: "globe", status: "Connect a tab",
@@ -441,8 +540,9 @@ struct ContentView: View {
 
     private var advancedSettings: some View {
         VStack(alignment: .leading, spacing: 20) {
+            UpdateCenterView()
             VStack(alignment: .leading, spacing: 18) {
-                Toggle(isOn: $model.useLocalPlanner) { VStack(alignment: .leading, spacing: 5) { Text("Natural language with Ollama").font(.system(size: 13, weight: .medium)); Text("Send unrecognized requests to your local Ollama server. Every generated plan requires an on-screen review.").font(.system(size: 11)).foregroundStyle(muted) } }.toggleStyle(WorkspaceToggleStyle())
+                Toggle(isOn: $model.useLocalPlanner) { VStack(alignment: .leading, spacing: 5) { Text("Natural language with Ollama").font(.system(size: 13, weight: .medium)); Text("Routine interactive app, window, volume and appearance commands run directly. Other generated plans retain review.").font(.system(size: 11)).foregroundStyle(muted) } }.toggleStyle(WorkspaceToggleStyle())
                 HStack { Text("Installed model").font(.system(size: 12)); TextField("Your local model name", text: $model.localModel).textFieldStyle(WorkspaceFieldStyle()).font(.system(size: 12, design: .monospaced)) }
                 Text("Requires Ollama running at 127.0.0.1:11434 with a downloaded local model. Newtv1 sends the request, target app name, and workflow names. The model cannot see your screen. AI-generated shell commands are blocked.").font(.system(size: 11)).foregroundStyle(muted).lineSpacing(4)
             }.padding(22).workspaceCard()

@@ -103,7 +103,7 @@ extension AppPage {
         switch self {
         case .control: return "Mac control"
         case .brain: return "Answers"
-        case .companion: return "Newt"
+        case .companion: return "Home"
         case .guide: return "Command library"
         default: return rawValue
         }
@@ -114,6 +114,24 @@ extension AppPage {
         case .system, .browser, .connections, .diagrams, .utilities: return "Tools"
         case .notch, .workflows, .routines: return "Personalize"
         case .guide, .settings: return "App"
+        }
+    }
+    var navigationKeywords: String {
+        switch self {
+        case .companion: return "home newt assistant chat talk voice start"
+        case .control: return "apps windows keyboard mouse commands mac control"
+        case .brain: return "answers history questions citations research"
+        case .jobs: return "tasks activity progress history agent"
+        case .system: return "volume brightness audio wifi display system"
+        case .browser: return "safari chrome brave extension tabs browser"
+        case .connections: return "accounts integrations google slack notion services"
+        case .utilities: return "clipboard files downloads calendar timers utilities"
+        case .diagrams: return "diagrams drawing flowchart"
+        case .notch: return "notch appearance colors customization island"
+        case .workflows: return "workflows teach automation sequences saved tasks"
+        case .routines: return "routines schedules recurring reminders automation"
+        case .guide: return "help examples command library guide"
+        case .settings: return "settings preferences permissions microphone speech ai models updates privacy"
         }
     }
 }
