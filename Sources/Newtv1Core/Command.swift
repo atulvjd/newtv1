@@ -97,6 +97,22 @@ public struct CommandPlan: Equatable, Sendable {
     public let requiresReview: Bool
     public var needsConfirmation: Bool { requiresReview || actions.contains { $0.needsConfirmation } }
     public var requiresAccessibility: Bool { actions.contains { $0.requiresAccessibility } }
+    /// Only for a fresh, explicit user request. Scheduled, resumed and screen-guided
+    /// plans retain review. An unfamiliar model action always falls back to review.
+    public func forInteractiveRequest() -> CommandPlan {
+        let routine = !actions.isEmpty && actions.allSatisfy { action in
+            switch action {
+            case .openApp, .showNumbers, .hideNumbers, .scroll, .window, .volume, .mute, .findFiles, .reveal, .wait: return true
+            case .system(let command):
+                switch command {
+                case .appearance, .dockAutoHide, .volumeChange, .brightness, .media, .settings: return true
+                default: return false
+                }
+            default: return false
+            }
+        }
+        return CommandPlan(transcript: transcript, actions: actions, requiresReview: requiresReview && !routine)
+    }
     public init(transcript: String, actions: [Action], requiresReview: Bool = false) {
         self.transcript = transcript
         self.actions = actions
