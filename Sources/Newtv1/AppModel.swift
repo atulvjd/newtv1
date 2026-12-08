@@ -62,6 +62,11 @@ final class AppModel: ObservableObject {
     @Published var notchAnswerPage = 0
     var onShowNotchAnswer: (() -> Void)?
     @Published var busy = false
+    @Published var undoSummary = ""
+    private var taskUndo: [(String, () async throws -> Void)] = []
+    private var lastInteractiveActions: [Action] = []
+    @Published var teachingName: String?
+    @Published var teachingCommands: [String] = []
     @Published var pending: CommandPlan?
     @Published var error: String?
     @Published var targetName = "Choose an app"
@@ -503,6 +508,10 @@ final class AppModel: ObservableObject {
     func processCompanionInput(_ text: String) {
         if handleScreenRequest(text) { return }
         let lower = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        if ["undo last task", "save taught task", "cancel teaching", "enable offline mode", "move it to the other display"].contains(lower)
+            || lower.hasPrefix("teach task ") || (lower.hasPrefix("use ") && lower.hasSuffix(" instead")) {
+            submit(text); return
+        }
         if assistantMode != .guide, assistantMode != .dictate,
            ["remind me ", "set a reminder ", "set reminder ", "set an alarm ", "set alarm ", "wake me ", "snooze alert ", "snooze reminder ", "snooze alarm ", "cancel alert ", "cancel reminder ", "cancel alarm "].contains(where: lower.hasPrefix) {
             submit(text); return
@@ -572,6 +581,39 @@ final class AppModel: ObservableObject {
     func submit(_ command: String? = nil) {
         guard !busy, !capturingScreen, pending == nil else { return }
         let text = command ?? input
+        let control = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if control.lowercased().hasPrefix("teach task ") {
+            let name = String(control.dropFirst(11)).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, name.count <= 80 else { error = "Name the task using 1–80 characters."; return }
+            teachingName = name; teachingCommands = []; error = nil
+            onPreviewNotch?(); return
+        }
+        if control.lowercased() == "save taught task" {
+            guard let name = teachingName, !teachingCommands.isEmpty else { error = "Start with ‘teach task NAME’, then run supported local commands."; return }
+            do { try saveWorkflow(name: name, commands: teachingCommands.joined(separator: "\n")); teachingName = nil; teachingCommands = [] }
+            catch { self.error = error.localizedDescription }
+            return
+        }
+        if control.lowercased() == "cancel teaching" { teachingName = nil; teachingCommands = []; return }
+        if control.lowercased() == "enable offline mode" {
+            cancelListening(); speaker.stop()
+            useOpenAI = false; allowNetwork = false; automaticLanguage = false; useLocalPlanner = true
+            assistantMode = .command
+            error = nil
+            activities.insert(Activity(command: control, detail: "Offline voice mode selected. Apple on-device speech and your installed local Ollama model are used. Browser/media services may still use their own network connections.", state: .success), at: 0)
+            return
+        }
+        if control.lowercased().hasPrefix("use "), control.lowercased().hasSuffix(" instead") {
+            let name = String(control.dropFirst(4).dropLast(8)).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, name.count <= 100, !name.contains(" then "),
+                  lastInteractiveActions.contains(where: { if case .openApp = $0 { return true }; return false }) else { error = "Open an app first, then say ‘use Firefox instead’."; return }
+            submit("open " + name); return
+        }
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "undo last task" { undoLastTask(); return }
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "move it to the other display" {
+            guard lastInteractiveActions.contains(where: { if case .window = $0 { return true }; if case .openApp = $0 { return true }; return false }) else { error = "Open or arrange an app first so I know which window you mean."; return }
+            submit("move window to next display"); return
+        }
         if handleScreenRequest(text) { return }
         let lower = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         if lower.hasPrefix("guide ") { guideQuestion = String(text.dropFirst(6)); captureScreenForReview(); return }
@@ -628,7 +670,17 @@ final class AppModel: ObservableObject {
                     try Task.checkCancellation()
                     switch decision.intent {
                     case "actions":
-                        pending = try decision.actionPlan(transcript: question, workflows: workflows)
+                        let proposed = try decision.actionPlan(transcript: question, workflows: workflows)
+                        let plan = job == nil && browserPage == nil ? proposed.forInteractiveRequest() : proposed
+                        try automation.validateAppTargets(in: plan)
+                        if !plan.needsConfirmation {
+                            update(activity.id, detail: "Running your request…", state: .success)
+                            busy = false; execution = nil
+                            pendingJobID = jobID
+                            run(plan)
+                            return
+                        }
+                        pending = plan
                         pendingJobID = jobID
                         updateJob(jobID, status: .review, detail: "Review the proposed steps before running.", steps: pending?.actions.map(\.summary))
                         appendJobTurn(jobID, role: "assistant", content: "Proposed plan: " + (pending?.actions.map(\.summary).joined(separator: "; ") ?? ""))
@@ -690,8 +742,16 @@ final class AppModel: ObservableObject {
         activities.insert(activity, at: 0)
         execution = Task {
             do {
-                let plan = try await LocalPlanner().plan(text, model: localModel, target: targetName, workflows: workflows)
+                let plan = try await LocalPlanner().plan(text, model: localModel, target: targetName, workflows: workflows).forInteractiveRequest()
                 try Task.checkCancellation()
+                try automation.validateAppTargets(in: plan)
+                if !plan.needsConfirmation {
+                    update(activity.id, detail: "Running your request…", state: .success)
+                    busy = false; execution = nil
+                    pendingJobID = jobID
+                    run(plan)
+                    return
+                }
                 pending = plan; input = ""
                 pendingJobID = jobID
                 updateJob(jobID, status: .review, detail: "Review the proposed local plan.", steps: plan.actions.map(\.summary))
@@ -748,6 +808,8 @@ final class AppModel: ObservableObject {
         updateJob(jobID, status: .running, detail: "Executing the approved plan.", steps: plan.actions.map(\.summary))
         if jobID != nil, plan.requiresAccessibility { automation.watchForUserInterruption { [weak self] in self?.stop() } }
         busy = true
+        taskUndo = []; undoSummary = ""
+        lastInteractiveActions = plan.actions
         let activity = Activity(command: plan.transcript, detail: "Preparing \(plan.actions.count) step\(plan.actions.count == 1 ? "" : "s")…", state: .running)
         activities.insert(activity, at: 0)
         activities = Array(activities.prefix(60))
@@ -760,7 +822,10 @@ final class AppModel: ObservableObject {
                     updateJob(jobID, status: .running, detail: "Step \(index + 1)/\(plan.actions.count): \(action.summary)")
                     if let i = agentJobs.firstIndex(where: { $0.id == jobID }) { agentJobs[i].remaining = Array(plan.actions.dropFirst(index)) }
                     let before = jobID != nil ? automation.localObservation() : ""
+                    let inverse = try? await automation.captureUndo(action)
                     let result = try await automation.execute(action)
+                    if let inverse { taskUndo.append((action.summary, inverse)) }
+                    undoSummary = taskUndo.isEmpty ? "" : "Undo \(taskUndo.count) supported step(s) from the last task. Other steps remain unchanged."
                     if case .alert(.show) = action { openCommandCenter(page: .utilities) }
                     if !automation.alerts.items.isEmpty, notch.hiddenSections.contains(.timer) {
                         notch.hiddenSections.removeAll { $0 == .timer }
@@ -782,6 +847,11 @@ final class AppModel: ObservableObject {
                     if index < plan.actions.count - 1 { try await Task.sleep(nanoseconds: 150_000_000) }
                 }
                 update(activity.id, detail: results.joined(separator: "\n"), state: .success)
+                if teachingName != nil, teachingCommands.count < 20,
+                   let parsed = try? CommandParser().parse(plan.transcript),
+                   let expanded = try? WorkflowResolver().expand(parsed, workflows: workflows), expanded.actions == plan.actions {
+                    teachingCommands.append(plan.transcript)
+                }
                 updateJob(jobID, status: .complete, detail: results.joined(separator: "\n"))
                 appendJobTurn(jobID, role: "assistant", content: "Execution report: " + results.joined(separator: "\n"))
                 if jobID != nil, guidedJobID != jobID { notices.add("Task finished", detail: plan.transcript) }
@@ -801,6 +871,20 @@ final class AppModel: ObservableObject {
     private func update(_ id: UUID, detail: String, state: Activity.State) {
         guard let index = activities.firstIndex(where: { $0.id == id }) else { return }
         activities[index].detail = detail; activities[index].state = state
+    }
+
+    func undoLastTask() {
+        guard !busy, pending == nil, !taskUndo.isEmpty else { error = "No supported completed steps are available to undo."; return }
+        speech.stop(); busy = true; error = nil
+        let steps = taskUndo.reversed()
+        taskUndo = []; undoSummary = ""
+        execution = Task {
+            defer { busy = false; execution = nil }
+            do {
+                for (_, restore) in steps { try Task.checkCancellation(); try await restore() }
+                activities.insert(Activity(command: "Undo last task", detail: "Restored \(steps.count) supported steps. Other actions were not undone.", state: .success), at: 0)
+            } catch { self.error = "Undo stopped: " + error.localizedDescription + ". Inspect the affected apps before continuing." }
+        }
     }
 
     func stop(pauseAutomaticRoutines: Bool = true) {
@@ -876,6 +960,9 @@ final class AppModel: ObservableObject {
     }
 
     @discardableResult private func handleScreenRequest(_ text: String) -> Bool {
+        let selected = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let contextual = ["summarize this": "Summarize the visible content.", "explain this error": "Explain the visible error and suggest how to fix it.", "rewrite this": "Rewrite the visible text more clearly. Show the rewritten text; do not modify any app."]
+        if let question = contextual[selected] { guideQuestion = question; captureScreenForReview(); return true }
         guard let request = ScreenRequest.parse(text) else { return false }
         switch request {
         case .preview(let question): guideQuestion = question; captureScreenForReview()

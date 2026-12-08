@@ -148,6 +148,61 @@ final class Automation {
         }
     }
 
+    func captureUndo(_ action: Action) async throws -> (() async throws -> Void)? {
+        switch action {
+        case .system(.appearance):
+            let dark = try await runner.run("/usr/bin/osascript", ["-e", "tell application \"System Events\" to tell appearance preferences to return dark mode"])
+            guard ["true", "false"].contains(dark) else { return nil }
+            return { [runner] in
+                _ = try await runner.run("/usr/bin/osascript", ["-e", "tell application \"System Events\" to tell appearance preferences to set dark mode to \(dark)"])
+            }
+        case .file(let file) where file.operation == .move || file.operation == .rename:
+            guard let destination = file.destination else { return nil }
+            let source = URL(fileURLWithPath: file.source), target = URL(fileURLWithPath: destination)
+            let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .fileResourceIdentifierKey, .contentModificationDateKey, .fileSizeKey]
+            let before = try source.resourceValues(forKeys: keys)
+            guard before.isRegularFile == true, before.isSymbolicLink != true, let identity = before.fileResourceIdentifier as? NSObject else { return nil }
+            return {
+                try await Task.detached {
+                    let after = try target.resourceValues(forKeys: keys)
+                    guard !FileManager.default.fileExists(atPath: source.path), after.isSymbolicLink != true,
+                          let current = after.fileResourceIdentifier as? NSObject, identity.isEqual(current),
+                          before.fileSize == after.fileSize, before.contentModificationDate == after.contentModificationDate else {
+                        throw Newtv1Failure("The moved file changed or its original path is occupied. Undo refused to overwrite anything.")
+                    }
+                    try FileManager.default.moveItem(at: target, to: source)
+                }.value
+            }
+        case .window:
+            let app = try appElement()
+            guard let value = attribute(app, kAXFocusedWindowAttribute), CFGetTypeID(value) == AXUIElementGetTypeID(), let saved = frame(value as! AXUIElement) else { return nil }
+            let window = value as! AXUIElement
+            let minimized = attribute(window, kAXMinimizedAttribute) as? Bool ?? false
+            let target = targetApp
+            return {
+                guard let target, !target.isTerminated else { throw Newtv1Failure("The original app is no longer running.") }
+                var point = saved.origin, size = saved.size
+                guard let p = AXValueCreate(.cgPoint, &point), let s = AXValueCreate(.cgSize, &size),
+                      AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, minimized ? kCFBooleanTrue : kCFBooleanFalse) == .success,
+                      AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, p) == .success,
+                      AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, s) == .success else { throw Newtv1Failure("The original window cannot be restored.") }
+            }
+        case .volume, .mute:
+            let value = try await runner.run("/usr/bin/osascript", ["-e", "get volume settings"])
+            // Parse only the numeric and boolean fields, never interpolate arbitrary script output.
+            let pattern = #"output volume:(\d+).*output muted:(true|false)"#
+            let expression = try NSRegularExpression(pattern: pattern)
+            guard let match = expression.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)),
+                  let amountRange = Range(match.range(at: 1), in: value), let muteRange = Range(match.range(at: 2), in: value),
+                  let amount = Int(value[amountRange]), (0...100).contains(amount) else { return nil }
+            let muted = value[muteRange] == "true"
+            return { [runner] in
+                _ = try await runner.run("/usr/bin/osascript", ["-e", "set volume output volume \(amount)\nset volume output muted \(muted ? "true" : "false")"])
+            }
+        default: return nil
+        }
+    }
+
     func execute(_ action: Action) async throws -> String {
         try Task.checkCancellation()
         switch action {
