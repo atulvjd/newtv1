@@ -18,6 +18,7 @@ struct NotchAnswerView: View {
                     Button { model.notchAnswer = nil } label: { Image(systemName: "xmark.circle.fill") }.help("Dismiss answer")
                 }
                 Text(answer.question).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                VoiceCorrectionView(model: model, speech: model.speech)
                 Text(pages[index])
                     .font(.system(size: 14)).lineSpacing(4).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     .environment(\.openURL, OpenURLAction { url in

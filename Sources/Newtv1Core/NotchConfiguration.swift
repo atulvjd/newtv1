@@ -206,7 +206,9 @@ public struct NotchGeometry {
         let topOffset = attached ? 0 : max(0, hardwareHeight) + CGFloat(config.floatingGap)
         let grid = NotchGridGeometry.calculate(width: max(1, width - 36), sectionCount: config.visibleSections.count, rowHeight: max(80, config.horizontalHeight - 28))
         let measured = measuredGridHeight.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } ?? 0
-        let bodyHeight = island ? max(100, measured) + 129 : wide ? max(grid.minimumHeight, measured) + horizontalControlsHeight : config.contentHeight
+        // Island chrome: 28pt toolbar + two 16pt gaps + 64pt footer +
+        // 12pt top / 22pt bottom padding. Content measurement excludes this.
+        let bodyHeight = island ? max(100, measured) + 158 : wide ? max(grid.minimumHeight, measured) + horizontalControlsHeight : config.contentHeight
         let height = min(max(1, screen.height - topOffset - 16), expanded ? header + CGFloat(bodyHeight) : header + 8)
         let center = attached ? (hardwareCenter ?? screen.midX) : screen.midX + CGFloat(config.horizontalOffset)
         let x = min(max(center - width / 2, screen.minX + 8), screen.maxX - width - 8)

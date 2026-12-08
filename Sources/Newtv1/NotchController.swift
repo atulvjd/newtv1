@@ -257,6 +257,7 @@ final class NotchController: ObservableObject {
 }
 
 private final class NotchPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
+    // Nonactivating panels still need key status for in-notch text correction.
+    override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 }

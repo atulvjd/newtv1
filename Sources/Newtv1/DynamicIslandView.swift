@@ -29,7 +29,7 @@ struct DynamicIslandView: View {
                 VStack(spacing: 16) {
                     HStack(spacing: 8) {
                         Image(systemName: section.icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(activityColor(section))
-                        Text(section == .voice ? "Newt" : section.title).font(.system(size: 12, weight: .semibold))
+                        Text(section == .voice ? "Newtv1" : section.title).font(.system(size: 12, weight: .semibold))
                         Spacer()
                         Button { controller.togglePin() } label: {
                             Image(systemName: controller.pinned ? "pin.fill" : "pin")
@@ -59,7 +59,7 @@ struct DynamicIslandView: View {
                         .background {
                             GeometryReader { actual in
                                 Color.clear.preference(key: NotchGridMeasurementKey.self, value: NotchGridMeasurement(width: controller.panelWidth - 36,
-                                    height: actual.size.height + 14 + (activities.count > 1 ? 46 : 0), sections: [section], rowHeight: config.horizontalHeight))
+                                    height: actual.size.height + (activities.count > 1 ? 46 : 0), sections: [section], rowHeight: config.horizontalHeight))
                             }
                         }
                     footer
@@ -126,6 +126,8 @@ struct DynamicIslandView: View {
             ForEach(config.visibleSections) { item in Button { controller.focus(item) } label: { Label(item.title, systemImage: item.icon) } }
             if !config.visibleSections.contains(.voice) { Button("Voice") { controller.focus(.voice) } }
             Divider()
+            if !model.undoSummary.isEmpty { Button("Undo supported steps from last task") { model.undoLastTask() }.help(model.undoSummary).disabled(model.busy || model.pending != nil) }
+            Button("Enable offline voice mode") { model.submit("enable offline mode") }.disabled(model.busy || model.pending != nil)
             Button(controller.pinned ? "Unpin island" : "Keep expanded") { controller.togglePin() }
             Button("Customize island…") { model.openCommandCenter(page: .notch) }
             Button("Open workspace") { model.openCommandCenter(page: .companion) }
@@ -148,20 +150,36 @@ struct DynamicIslandView: View {
                 NotchAnswerView(model: model)
             } else {
             VStack(alignment: .leading, spacing: 10) {
-                if model.speechStarting || speech.isListening || model.busy || model.pending != nil || model.error != nil {
-                    VoiceDiagnosticsView(model: model, speech: speech, compact: true)
-                }
                 HStack(spacing: 6) {
                     Circle().fill(model.error != nil ? Color.orange : tint).frame(width: 5, height: 5)
-                    Text(model.busy ? "WORKING" : speech.isTranscribing ? "PROCESSING" : speech.isListening ? "LISTENING" : "READY")
+                    Text(model.error != nil ? "NEEDS ATTENTION" : model.pending != nil ? "REVIEW" : model.speechStarting ? "STARTING" : speech.isTranscribing ? "TRANSCRIBING" : model.busy ? "WORKING" : speech.isListening ? "LISTENING" : "READY")
                         .font(.system(size: 9, weight: .semibold, design: .monospaced)).tracking(1.5)
                     Spacer()
-                    Text(model.targetName).font(.system(size: 10)).lineLimit(1)
+                    Label(model.targetName, systemImage: "app").font(.system(size: 10)).lineLimit(1)
                 }.foregroundStyle(.white.opacity(0.4))
-                Text(model.error != nil ? "Let’s get this sorted." : model.busy ? "Making it happen." : speech.isTranscribing ? "Putting words together." : speech.isListening ? "Go ahead. I’m listening." : speaker.speaking ? "Here’s what I found." : "A little help, right here.")
-                    .font(.system(size: 25, weight: .semibold, design: .rounded)).tracking(-0.7)
+                HStack(spacing: 13) {
+                    NewtSignal(state: signal, level: speech.level, tint: tint, animated: config.animations && !reduceMotion)
+                        .frame(width: 38, height: 38).padding(8)
+                        .background(tint.opacity(0.065), in: RoundedRectangle(cornerRadius: 17))
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(model.error != nil ? "Needs your attention" : model.pending != nil ? "Your request is ready" : model.speechStarting ? "Opening the microphone" : speech.isTranscribing ? "Finishing your words" : model.busy ? "Working on it" : speech.isListening ? "I’m listening" : "Ready when you are")
+                            .font(.system(size: 21, weight: .semibold, design: .rounded)).tracking(-0.5)
+                        if model.busy, let activity = model.activities.first {
+                            Text(activity.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                    }
+                }.padding(.vertical, 5)
                 Text(model.error ?? (speech.isTranscribing ? "Microphone off. Preparing your request…" : speech.transcript.isEmpty ? captureHint : speech.transcript))
-                    .font(.system(size: 13)).foregroundStyle(model.error != nil ? .orange : .white.opacity(0.5)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 13)).foregroundStyle(model.error != nil ? .orange : .white.opacity(0.65)).lineSpacing(3).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                if !speech.isListening, !model.busy { VoiceCorrectionView(model: model, speech: speech) }
+                if let name = model.teachingName {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Learning ‘\(name)’ · \(model.teachingCommands.count)/20 commands").font(.system(size: 11, weight: .semibold))
+                        Text("Supported local commands are recorded after success. No mouse recording. Say ‘save taught task’ when finished.").font(.system(size: 10)).foregroundStyle(.secondary)
+                        HStack { Button("Save task") { model.submit("save taught task") }.disabled(model.teachingCommands.isEmpty || model.busy); Button("Cancel teaching") { model.teachingName = nil; model.teachingCommands = [] } }
+                            .font(.system(size: 11))
+                    }
+                }
                 if model.error != nil {
                     HStack {
                         Button("View details") { model.openCommandCenter(page: model.accessibilityIssue ? .settings : .companion) }
@@ -218,7 +236,13 @@ struct DynamicIslandView: View {
                     .font(.system(size: 12, weight: .semibold)).foregroundStyle(foreground).frame(maxWidth: .infinity).frame(height: 40)
                     .background(tint, in: Capsule())
             }.disabled(model.capturingScreen)
-            Button { model.stop(); speech.stop() } label: { Image(systemName: "stop.fill").font(.system(size: 11)).frame(width: 38, height: 38).background(.white.opacity(0.09), in: Circle()) }.help("Stop all actions")
+            if model.busy || speech.isListening || speaker.speaking || model.speechStarting {
+                Button { model.stop(); speech.stop() } label: { Image(systemName: "stop.fill").font(.system(size: 11)).frame(width: 38, height: 38).background(.white.opacity(0.09), in: Circle()) }.help("Stop all actions").accessibilityLabel("Stop all actions")
+            } else {
+                Text("⌥ Space").font(.system(size: 10, weight: .medium, design: .monospaced)).foregroundStyle(.white.opacity(0.55))
+                    .padding(.horizontal, 9).padding(.vertical, 7).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
+                    .help("Hold to talk, release to send")
+            }
             Button { model.openCommandCenter(page: .companion) } label: { Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .medium)).frame(width: 38, height: 38).background(.white.opacity(0.09), in: Circle()) }.help("Open Newt workspace")
         }
         .padding(.top, 12)
@@ -301,7 +325,13 @@ struct IslandMediaView: View {
                     Button { media.control(.next) } label: { Image(systemName: "forward.fill") }.help("Next track")
                 }.font(.system(size: 18)).buttonStyle(.plain).disabled(media.refreshing)
                 if let lyric = media.currentLyric { Text(lyric).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(2) }
-                Menu("Playback options") { Button("Load timed lyrics…") { media.importLyrics() }; Button("Clear lyrics") { media.clearLyrics() }; Button("Disconnect player") { media.disconnect() } }.font(.system(size: 10)).menuStyle(.borderlessButton).fixedSize().foregroundStyle(.gray)
+                Menu("Playback options") {
+                    Button(media.preferredPlayer == nil ? "✓ Automatic source" : "Automatic source") { media.selectPlayer(nil) }
+                    ForEach(media.availableTracks, id: \.player) { item in
+                        Button((media.preferredPlayer == item.player ? "✓ " : "") + item.player.rawValue + " · " + String(item.title.prefix(35))) { media.selectPlayer(item.player) }
+                    }
+                    Divider()
+                    Button("Load timed lyrics…") { media.importLyrics() }; Button("Clear lyrics") { media.clearLyrics() }; Button("Disconnect player") { media.disconnect() } }.font(.system(size: 10)).menuStyle(.borderlessButton).fixedSize().foregroundStyle(.gray)
             }.padding(18)
                 .background(IslandFinish.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(.white.opacity(0.07), lineWidth: 0.7))

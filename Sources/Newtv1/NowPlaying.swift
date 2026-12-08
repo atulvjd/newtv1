@@ -24,6 +24,13 @@ final class NowPlaying: ObservableObject {
         let artworkData: Data?
     }
     @Published private(set) var track: Track?
+    @Published private(set) var availableTracks: [Track] = []
+    @Published private(set) var preferredPlayer: Player?
+    func selectPlayer(_ player: Player?) {
+        preferredPlayer = player
+        track = player.flatMap { selected in availableTracks.first { $0.player == selected } }
+            ?? availableTracks.first(where: \.playing) ?? availableTracks.first
+    }
     @Published private(set) var message = "Connect a player to see what’s playing."
     @Published private(set) var enabled: Bool
     @Published private(set) var refreshing = false
@@ -65,6 +72,7 @@ final class NowPlaying: ObservableObject {
         enabled = false
         UserDefaults.standard.set(false, forKey: "nowPlayingEnabled")
         track = nil
+        availableTracks = []
         message = "Media preview is off."
     }
     func refresh() {
@@ -76,6 +84,7 @@ final class NowPlaying: ObservableObject {
         let players = Player.allCases.filter { $0 != .browser && running.contains($0.bundleID) && !blocked.contains($0) }
         guard !players.isEmpty || webTrack != nil else {
             track = nil
+        availableTracks = []
             message = blocked.isEmpty ? "Play something in Spotify or Apple Music." : "Allow Newtv1 in System Settings → Privacy & Security → Automation, then reconnect."
             return
         }
@@ -114,7 +123,8 @@ final class NowPlaying: ObservableObject {
                 self.refreshing = false
                 self.blocked.formUnion(denied)
                 guard self.enabled else { return }
-                self.track = selected
+                self.availableTracks = tracks
+                self.track = self.preferredPlayer.flatMap { preferred in tracks.first { $0.player == preferred } } ?? selected
                 self.message = denied.isEmpty ? "Play something in Spotify or Apple Music." : "Automation access is needed. Allow Newtv1 in System Settings, then reconnect."
             }
         }
