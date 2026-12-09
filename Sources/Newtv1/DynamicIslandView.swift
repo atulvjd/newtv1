@@ -31,35 +31,16 @@ struct DynamicIslandView: View {
                         Image(systemName: section.icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(activityColor(section))
                         Text(section == .voice ? "Newtv1" : section.title).font(.system(size: 12, weight: .semibold))
                         Spacer()
-                        Button { controller.togglePin() } label: {
-                            Image(systemName: controller.pinned ? "pin.fill" : "pin")
-                                .font(.system(size: 11)).foregroundStyle(controller.pinned ? tint : .white.opacity(0.4))
-                                .frame(width: 28, height: 28)
-                        }.help(controller.pinned ? "Unpin island" : "Keep island expanded").accessibilityLabel(controller.pinned ? "Unpin island" : "Pin island")
                         moduleMenu
                         Button { controller.dismissIsland() } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).frame(width: 25, height: 25).background(.white.opacity(0.08), in: Circle()) }.help("Collapse island · Escape")
                     }.foregroundStyle(.white.opacity(0.8))
-                    if activities.count > 1 {
-                        HStack(spacing: 6) {
-                            ForEach(activities) { item in
-                                Button { controller.focus(item) } label: {
-                                    Label(item.title, systemImage: item.icon)
-                                        .font(.system(size: 10, weight: .medium))
-                                        .padding(.horizontal, 11).padding(.vertical, 7)
-                                        .foregroundStyle(section == item ? activityColor(item) : .white.opacity(0.45))
-                                        .background(section == item ? activityColor(item).opacity(0.12) : .white.opacity(0.035), in: Capsule())
-                                }.accessibilityAddTraits(section == item ? .isSelected : [])
-                            }
-                            Spacer(minLength: 0)
-                        }
-                    }
                     content
                         .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
                         .fixedSize(horizontal: false, vertical: true)
                         .background {
                             GeometryReader { actual in
                                 Color.clear.preference(key: NotchGridMeasurementKey.self, value: NotchGridMeasurement(width: controller.panelWidth - 36,
-                                    height: actual.size.height + (activities.count > 1 ? 46 : 0), sections: [section], rowHeight: config.horizontalHeight))
+                                    height: actual.size.height, sections: [section], rowHeight: config.horizontalHeight))
                             }
                         }
                     footer
@@ -126,6 +107,10 @@ struct DynamicIslandView: View {
             ForEach(config.visibleSections) { item in Button { controller.focus(item) } label: { Label(item.title, systemImage: item.icon) } }
             if !config.visibleSections.contains(.voice) { Button("Voice") { controller.focus(.voice) } }
             Divider()
+            if model.busy || speech.isListening || speaker.speaking { Button("Stop all actions") { model.stop(); speech.stop() } }
+            Menu("Quick actions") {
+                ForEach(config.shortcuts) { shortcut in Button(shortcut.title) { model.submit(shortcut.command) }.disabled(model.busy || model.pending != nil) }
+            }
             if !model.undoSummary.isEmpty { Button("Undo supported steps from last task") { model.undoLastTask() }.help(model.undoSummary).disabled(model.busy || model.pending != nil) }
             Button("Enable offline voice mode") { model.submit("enable offline mode") }.disabled(model.busy || model.pending != nil)
             Button(controller.pinned ? "Unpin island" : "Keep expanded") { controller.togglePin() }
@@ -142,7 +127,6 @@ struct DynamicIslandView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("NEWT", systemImage: "waveform").font(.system(size: 9, weight: .semibold)).tracking(1.5).foregroundStyle(IslandFinish.violet)
                     Text(speaker.caption).font(.system(size: 18, weight: .medium, design: .rounded)).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
-                    Button("Stop speaking") { speaker.stop() }.font(.system(size: 11)).foregroundStyle(.secondary)
                 }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
                     .background(IslandFinish.card, in: RoundedRectangle(cornerRadius: 22))
             } else {
@@ -150,17 +134,9 @@ struct DynamicIslandView: View {
                 NotchAnswerView(model: model)
             } else {
             VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 6) {
-                    Circle().fill(model.error != nil ? Color.orange : tint).frame(width: 5, height: 5)
-                    Text(model.error != nil ? "NEEDS ATTENTION" : model.pending != nil ? "REVIEW" : model.speechStarting ? "STARTING" : speech.isTranscribing ? "TRANSCRIBING" : model.busy ? "WORKING" : speech.isListening ? "LISTENING" : "READY")
-                        .font(.system(size: 9, weight: .semibold, design: .monospaced)).tracking(1.5)
-                    Spacer()
-                    Label(model.targetName, systemImage: "app").font(.system(size: 10)).lineLimit(1)
-                }.foregroundStyle(.white.opacity(0.4))
                 HStack(spacing: 13) {
                     NewtSignal(state: signal, level: speech.level, tint: tint, animated: config.animations && !reduceMotion)
-                        .frame(width: 38, height: 38).padding(8)
-                        .background(tint.opacity(0.065), in: RoundedRectangle(cornerRadius: 17))
+                        .frame(width: 28, height: 28)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(model.error != nil ? "Needs your attention" : model.pending != nil ? "Your request is ready" : model.speechStarting ? "Opening the microphone" : speech.isTranscribing ? "Finishing your words" : model.busy ? "Working on it" : speech.isListening ? "I’m listening" : "Ready when you are")
                             .font(.system(size: 21, weight: .semibold, design: .rounded)).tracking(-0.5)
@@ -171,7 +147,7 @@ struct DynamicIslandView: View {
                 }.padding(.vertical, 5)
                 Text(model.error ?? (speech.isTranscribing ? "Microphone off. Preparing your request…" : speech.transcript.isEmpty ? captureHint : speech.transcript))
                     .font(.system(size: 13)).foregroundStyle(model.error != nil ? .orange : .white.opacity(0.65)).lineSpacing(3).lineLimit(3).fixedSize(horizontal: false, vertical: true)
-                if !speech.isListening, !model.busy { VoiceCorrectionView(model: model, speech: speech) }
+                if model.error != nil, !speech.isListening, !model.busy { VoiceCorrectionView(model: model, speech: speech) }
                 if let name = model.teachingName {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Learning ‘\(name)’ · \(model.teachingCommands.count)/20 commands").font(.system(size: 11, weight: .semibold))
@@ -200,17 +176,9 @@ struct DynamicIslandView: View {
                         }.font(.system(size: 11)).padding(12)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
-                    } else {
-                        HStack(spacing: 8) {
-                            ForEach(config.shortcuts.prefix(3)) { shortcut in
-                                quickAction(shortcut.title, icon: shortcut.icon, command: shortcut.command)
-                            }
-                        }
                     }
                 }
-            }.padding(18)
-                .background(IslandFinish.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(.white.opacity(0.07), lineWidth: 0.7))
+            }.padding(.horizontal, 4).padding(.vertical, 8)
             }
             }
         case .media:
@@ -230,20 +198,14 @@ struct DynamicIslandView: View {
             Button {
                 if model.pending != nil { model.openCommandCenter(page: .control) }
                 else if model.busy { model.stop() }
+                else if speaker.speaking { speaker.stop() }
                 else { model.toggleListening() }
             } label: {
-                Label(model.pending != nil ? "Review request" : model.busy ? "Stop task" : model.speechStarting ? "Cancel startup" : speech.isTranscribing ? "Cancel transcription" : speech.isListening ? "Cancel listening" : "Start listening", systemImage: model.pending != nil ? "checklist" : model.busy || speech.isListening ? "stop.fill" : "mic.fill")
+                Label(model.pending != nil ? "Review request" : model.busy ? "Stop task" : speaker.speaking ? "Stop speaking" : model.speechStarting ? "Cancel startup" : speech.isTranscribing ? "Cancel transcription" : speech.isListening ? "Cancel listening" : "Start listening", systemImage: model.pending != nil ? "checklist" : model.busy || speech.isListening ? "stop.fill" : "mic.fill")
                     .font(.system(size: 12, weight: .semibold)).foregroundStyle(foreground).frame(maxWidth: .infinity).frame(height: 40)
                     .background(tint, in: Capsule())
             }.disabled(model.capturingScreen)
-            if model.busy || speech.isListening || speaker.speaking || model.speechStarting {
-                Button { model.stop(); speech.stop() } label: { Image(systemName: "stop.fill").font(.system(size: 11)).frame(width: 38, height: 38).background(.white.opacity(0.09), in: Circle()) }.help("Stop all actions").accessibilityLabel("Stop all actions")
-            } else {
-                Text("⌥ Space").font(.system(size: 10, weight: .medium, design: .monospaced)).foregroundStyle(.white.opacity(0.55))
-                    .padding(.horizontal, 9).padding(.vertical, 7).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
-                    .help("Hold to talk, release to send")
-            }
-            Button { model.openCommandCenter(page: .companion) } label: { Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .medium)).frame(width: 38, height: 38).background(.white.opacity(0.09), in: Circle()) }.help("Open Newt workspace")
+
         }
         .padding(.top, 12)
         .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.065)).frame(height: 0.5) }
@@ -254,14 +216,6 @@ struct DynamicIslandView: View {
             return speech.submitsOnPause ? "Speak naturally. Pause for \(String(format: "%.1f", model.speechPauseDuration)) seconds to send." : "Keep ⌥ Space held while speaking. Release to run your request."
         }
         return model.pushToTalk ? "Hold ⌥ Space to speak. Release to run your request." : "Start listening, then speak naturally."
-    }
-
-    private func quickAction(_ title: String, icon: String, command: String) -> some View {
-        Button { model.submit(command) } label: {
-            Label(title, systemImage: icon).font(.system(size: 10, weight: .medium))
-                .frame(maxWidth: .infinity).padding(.vertical, 10)
-                .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
-        }.help(command).disabled(model.busy || model.pending != nil)
     }
 
     @ViewBuilder private func activityIcon(_ item: NotchSection) -> some View {
@@ -332,9 +286,7 @@ struct IslandMediaView: View {
                     }
                     Divider()
                     Button("Load timed lyrics…") { media.importLyrics() }; Button("Clear lyrics") { media.clearLyrics() }; Button("Disconnect player") { media.disconnect() } }.font(.system(size: 10)).menuStyle(.borderlessButton).fixedSize().foregroundStyle(.gray)
-            }.padding(18)
-                .background(IslandFinish.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(.white.opacity(0.07), lineWidth: 0.7))
+            }.padding(.horizontal, 4).padding(.vertical, 8)
         } else { NowPlayingView(media: media, tint: tint) }
     }
     private func timestamp(_ seconds: Double) -> String {
