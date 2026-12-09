@@ -1,6 +1,6 @@
 # Newtv1
 
-The focused notch uses a single status label, a compact animated signal, a shorter headline and clearer transcript contrast. Idle controls show the talk shortcut instead of a redundant Stop button; Stop remains available during active work. Expanded geometry reserves space for the toolbar, content and footer, with no scrolling. The nonactivating panel can accept keyboard focus for in-notch text correction while remaining separate from the main workspace.
+The focused notch keeps one status heading, the current transcript/answer, and one full-width action. The ellipsis menu holds pinning, activities, quick actions, workspace access and customization. Idle shortcut rows, the target-app badge and nested voice-card decoration are removed. Expanded geometry reserves room for controls with no scrolling; the nonactivating panel accepts keyboard focus for in-notch text correction.
 
 ## Finding your way around
 
