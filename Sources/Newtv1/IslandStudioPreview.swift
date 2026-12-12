@@ -4,6 +4,18 @@ import Newtv1Core
 struct IslandStudioPreview: View {
     @ObservedObject var model: AppModel
     var body: some View {
+        if model.notch.hardwareMinimal {
+            VStack(spacing: 0) {
+                Color.black.frame(width: 180, height: 32)
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack { Text("Newtv1").font(.system(size: 12, weight: .semibold)); Spacer(); Image(systemName: "ellipsis"); Image(systemName: "xmark").font(.system(size: 10)) }
+                    Text("Ready when you are").font(.system(size: 20, weight: .semibold, design: .rounded))
+                    Text("Hold ⌥ Space to speak. Release to send.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.65))
+                    Label("Start listening", systemImage: "mic.fill").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity).padding(12).background(.white.opacity(0.08), in: Capsule())
+                }.padding(22).frame(maxWidth: 390).background(.black, in: NotchShape(radius: 20, floating: false))
+                Spacer()
+            }.foregroundStyle(.white).frame(maxWidth: .infinity)
+        } else {
         GeometryReader { proxy in
             ZStack(alignment: .top) {
                 LinearGradient(colors: [model.notch.tint.opacity(0.10), Color.white.opacity(0.025)], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -20,5 +32,6 @@ struct IslandStudioPreview: View {
                 VStack { Spacer(); Text("DYNAMIC ISLAND · COMPACT → FOCUSED → EXPANDED").font(.system(size: 8, design: .monospaced)).tracking(1.3).foregroundStyle(.gray).padding(15) }
             }.frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 18))
         }.allowsHitTesting(false)
+        }
     }
 }

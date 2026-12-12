@@ -229,6 +229,17 @@ final class AppModel: ObservableObject {
             defaults.set(true, forKey: "migratedFocusedIsland")
             if let data = try? JSONEncoder().encode(initialNotch) { defaults.set(data, forKey: "notchConfiguration") }
         }
+        if !defaults.bool(forKey: "migratedHardwareBlack") {
+            if let previous = try? JSONEncoder().encode(initialNotch) { defaults.set(previous, forKey: "notchBeforeHardwareBlack") }
+            initialNotch = initialNotch.hardwareBlack()
+            defaults.set(true, forKey: "migratedHardwareBlack")
+            if let data = try? JSONEncoder().encode(initialNotch) { defaults.set(data, forKey: "notchConfiguration") }
+        }
+        if !defaults.bool(forKey: "migratedHardwareHover") {
+            if initialNotch.hardwareMinimal { initialNotch.hoverToExpand = true; initialNotch.hoverDelay = 0.3 }
+            defaults.set(true, forKey: "migratedHardwareHover")
+            if let data = try? JSONEncoder().encode(initialNotch) { defaults.set(data, forKey: "notchConfiguration") }
+        }
         notch = initialNotch
         scratchpad = defaults.string(forKey: "notchScratchpad") ?? ""
         customWakePhrase = defaults.string(forKey: "customWakePhrase") ?? ""

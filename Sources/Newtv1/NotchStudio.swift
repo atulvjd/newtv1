@@ -26,6 +26,15 @@ struct NotchStudio: View {
                 Button("Show notch") { model.onPreviewNotch?() }.buttonStyle(WorkspaceButtonStyle())
             }
             preview
+            HStack {
+                Button("Hardware black") { model.notch = model.notch.hardwareBlack(); model.onPreviewNotch?() }
+                Button("Restore previous appearance") {
+                    if let data = UserDefaults.standard.data(forKey: "notchBeforeHardwareBlack"), let previous = try? NotchConfiguration.profile(data) {
+                        model.notch = previous; model.onPreviewNotch?()
+                    }
+                }.disabled(UserDefaults.standard.data(forKey: "notchBeforeHardwareBlack") == nil)
+                Spacer()
+            }.buttonStyle(WorkspaceButtonStyle())
             HStack(spacing: 9) {
                 ForEach(["Default", "Minimal", "Studio", "Focus", "Island"], id: \.self) { name in
                     Button { model.notch = NotchConfiguration.preset(name); model.onPreviewNotch?() } label: {
@@ -148,6 +157,7 @@ struct NotchStudio: View {
                 slider("Horizontal module row height", value: $model.notch.horizontalHeight, range: 120...260, format: "%.0f pt")
             }
             Picker("Placement", selection: $model.notch.style) { Text("Attached to notch").tag(NotchStyle.attached); Text("Floating island").tag(NotchStyle.floating) }.pickerStyle(.segmented)
+            Toggle("Hardware-minimal resting notch", isOn: $model.notch.hardwareMinimal)
             Picker("Display", selection: $model.notch.displayID) {
                 Text("Automatic · prefer the hardware notch").tag("automatic")
                 Text("Primary display").tag("main")
