@@ -13,7 +13,8 @@ final class NotchController: ObservableObject {
     @Published var pinned = false
     @Published var selectedSection: NotchSection?
     var islandActivities: [NotchSection] {
-        IslandActivities.active(listening: model.speech.isListening || model.speechStarting || model.speaker.speaking,
+        if model.notch.hardwareMinimal { return [.voice] }
+        return IslandActivities.active(listening: model.speech.isListening || model.speechStarting || model.speaker.speaking,
             working: model.busy || model.browserAgent.busy, attention: model.error != nil,
             playing: model.nowPlaying.track?.playing == true, timer: model.notchTimerEnd != nil || model.notchTimerFinished || !model.automation.alerts.items.isEmpty,
             visible: model.notch.normalized().visibleSections)

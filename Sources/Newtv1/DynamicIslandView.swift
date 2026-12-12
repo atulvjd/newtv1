@@ -56,12 +56,14 @@ struct DynamicIslandView: View {
         .background {
             NotchSurface(config: surface)
                 .overlay(alignment: .bottom) {
+                    if config.finish != .black {
                     LinearGradient(colors: [IslandFinish.violet.opacity(controller.expanded ? 0.10 : 0), .clear], startPoint: .bottomLeading, endPoint: .topTrailing)
                         .frame(height: 130).allowsHitTesting(false)
+                    }
                 }
-                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(.white.opacity(controller.expanded ? 0.08 : 0.025), lineWidth: 0.7))
+                .overlay(NotchShape(radius: radius, floating: config.style == .floating).stroke(.white.opacity(config.hardwareMinimal ? 0 : controller.expanded ? 0.08 : 0.025), lineWidth: 0.7))
         }
-        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .clipShape(NotchShape(radius: radius, floating: config.style == .floating))
         .tint(tint).buttonStyle(.plain)
         .animation(transitionAnimation, value: section)
         .onHover { controller.hover($0) }
@@ -80,7 +82,25 @@ struct DynamicIslandView: View {
         .accessibilityElement(children: .contain).accessibilityLabel("Newtv1 Dynamic Island")
     }
 
-    private var compactHeader: some View {
+    @ViewBuilder private var compactHeader: some View {
+        if config.hardwareMinimal && config.style == .attached {
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                Button { controller.setExpanded(!controller.expanded) } label: {
+                    Circle().fill(Color.white.opacity(model.busy || speech.isListening ? 0.7 : 0))
+                        .frame(width: 3, height: 3).frame(width: 12, height: controller.topHeight)
+                        .contentShape(Rectangle())
+                }.accessibilityLabel(controller.expanded ? "Collapse Newtv1" : "Expand Newtv1")
+                Color.clear.frame(width: controller.cutoutWidth, height: controller.topHeight)
+                Button { controller.setExpanded(!controller.expanded) } label: {
+                    Color.clear.frame(width: 12, height: controller.topHeight).contentShape(Rectangle())
+                }.accessibilityLabel(controller.expanded ? "Collapse Newtv1" : "Expand Newtv1")
+                Spacer(minLength: 0)
+            }.frame(height: controller.topHeight).background(.black)
+        } else { standardCompactHeader }
+    }
+
+    private var standardCompactHeader: some View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
             Button { controller.focus(activities[0]) } label: {
@@ -125,18 +145,23 @@ struct DynamicIslandView: View {
         case .voice:
             if speaker.speaking, model.error == nil, model.pending == nil, !speaker.caption.isEmpty, UserDefaults.standard.object(forKey: "spokenCaptions") as? Bool ?? true {
                 VStack(alignment: .leading, spacing: 12) {
-                    Label("NEWT", systemImage: "waveform").font(.system(size: 9, weight: .semibold)).tracking(1.5).foregroundStyle(IslandFinish.violet)
+                    Label("NEWT", systemImage: "waveform").font(.system(size: 9, weight: .semibold)).tracking(1.5).foregroundStyle(config.hardwareMinimal ? Color.white : IslandFinish.violet)
                     Text(speaker.caption).font(.system(size: 18, weight: .medium, design: .rounded)).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                 }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(IslandFinish.card, in: RoundedRectangle(cornerRadius: 22))
+                    .background {
+                        if config.hardwareMinimal { Color.black }
+                        else { RoundedRectangle(cornerRadius: 22).fill(IslandFinish.card) }
+                    }
             } else {
             if model.notchAnswer != nil, model.error == nil, model.pending == nil, !model.speechStarting, !model.capturingScreen, !speech.isListening, !speech.isTranscribing, !model.busy {
                 NotchAnswerView(model: model)
             } else {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 13) {
-                    NewtSignal(state: signal, level: speech.level, tint: tint, animated: config.animations && !reduceMotion)
-                        .frame(width: 28, height: 28)
+                    if !config.hardwareMinimal {
+                        NewtSignal(state: signal, level: speech.level, tint: tint, animated: config.animations && !reduceMotion)
+                            .frame(width: 28, height: 28)
+                    }
                     VStack(alignment: .leading, spacing: 5) {
                         Text(model.error != nil ? "Needs your attention" : model.pending != nil ? "Your request is ready" : model.speechStarting ? "Opening the microphone" : speech.isTranscribing ? "Finishing your words" : model.busy ? "Working on it" : speech.isListening ? "I’m listening" : "Ready when you are")
                             .font(.system(size: 21, weight: .semibold, design: .rounded)).tracking(-0.5)
@@ -202,8 +227,8 @@ struct DynamicIslandView: View {
                 else { model.toggleListening() }
             } label: {
                 Label(model.pending != nil ? "Review request" : model.busy ? "Stop task" : speaker.speaking ? "Stop speaking" : model.speechStarting ? "Cancel startup" : speech.isTranscribing ? "Cancel transcription" : speech.isListening ? "Cancel listening" : "Start listening", systemImage: model.pending != nil ? "checklist" : model.busy || speech.isListening ? "stop.fill" : "mic.fill")
-                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(foreground).frame(maxWidth: .infinity).frame(height: 40)
-                    .background(tint, in: Capsule())
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(config.hardwareMinimal ? Color.white : foreground).frame(maxWidth: .infinity).frame(height: 40)
+                    .background(config.hardwareMinimal ? Color.white.opacity(0.08) : tint, in: Capsule())
             }.disabled(model.capturingScreen)
 
         }

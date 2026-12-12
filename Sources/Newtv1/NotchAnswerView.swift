@@ -13,7 +13,7 @@ struct NotchAnswerView: View {
             let index = min(max(0, model.notchAnswerPage), pages.count - 1)
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Label("NEWT’S ANSWER", systemImage: "sparkles").font(.system(size: 9, weight: .semibold)).tracking(1.3).foregroundStyle(IslandFinish.violet)
+                    Label("NEWT’S ANSWER", systemImage: "sparkles").font(.system(size: 9, weight: .semibold)).tracking(1.3).foregroundStyle(model.notch.hardwareMinimal ? Color.white : IslandFinish.violet)
                     Spacer()
                     Button { model.notchAnswer = nil } label: { Image(systemName: "xmark.circle.fill") }.help("Dismiss answer")
                 }
@@ -42,7 +42,10 @@ struct NotchAnswerView: View {
                     Spacer()
                     Button("Full answer ↗") { model.openCommandCenter(page: .brain) }
                 }.font(.system(size: 11))
-            }.padding(18).background(IslandFinish.card, in: RoundedRectangle(cornerRadius: 22))
+            }.padding(18).background {
+                if model.notch.hardwareMinimal { Color.black }
+                else { RoundedRectangle(cornerRadius: 22).fill(IslandFinish.card) }
+            }
                 .onChange(of: answer.id) { _ in copied = false }
         }
     }

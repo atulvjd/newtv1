@@ -30,7 +30,7 @@ struct NotchShape: Shape {
 struct NotchSurface: View {
     let config: NotchConfiguration
     var body: some View {
-        let shape = NotchShape(radius: config.cornerRadius, floating: config.style == .floating || config.expansionLayout == .island)
+        let shape = NotchShape(radius: config.cornerRadius, floating: config.style == .floating)
         ZStack {
             if config.finish == .glass { shape.fill(.ultraThinMaterial) }
             shape.fill(Color.black.opacity(config.finish == .glass ? config.opacity * 0.65 : config.opacity))
