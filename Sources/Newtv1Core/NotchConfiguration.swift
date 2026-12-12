@@ -69,6 +69,7 @@ public struct NotchShortcut: Codable, Equatable, Identifiable {
 
 public struct NotchConfiguration: Codable, Equatable {
     public var schemaVersion = 1
+    public var hardwareMinimal = false
     public var style: NotchStyle = .attached
     public var finish: NotchFinish = .black
     public var expansionLayout: NotchExpansionLayout = .island
@@ -147,6 +148,7 @@ public struct NotchConfiguration: Codable, Equatable {
         if object["expansionLayout"] == nil { object["expansionLayout"] = "horizontal" }
         if object["fullWidthExpansion"] == nil { object["fullWidthExpansion"] = true }
         if object["horizontalHeight"] == nil { object["horizontalHeight"] = 160 }
+        if object["hardwareMinimal"] == nil { object["hardwareMinimal"] = false }
         if var order = object["sectionOrder"] as? [String], !order.contains("media") {
             order.insert("media", at: order.firstIndex(of: "voice").map { $0 + 1 } ?? 0)
             object["sectionOrder"] = order
@@ -164,6 +166,7 @@ public struct NotchConfiguration: Codable, Equatable {
     public static func preset(_ name: String) -> Self {
         var config = Self()
         switch name {
+        case "Hardware black": return config.hardwareBlack()
         case "Minimal":
             config.expandedWidth = 380; config.contentHeight = 230
             config.hiddenSections = [.shortcuts, .workflows, .activity, .clock, .timer, .notes]
@@ -184,6 +187,16 @@ public struct NotchConfiguration: Codable, Equatable {
         }
         return config.normalized()
     }
+
+    public func hardwareBlack() -> Self {
+        var copy = self
+        copy.hardwareMinimal = true; copy.style = .attached; copy.finish = .black
+        copy.expansionLayout = .island; copy.opacity = 1; copy.borderOpacity = 0
+        copy.accentHex = "FFFFFF"; copy.cornerRadius = 20; copy.horizontalOffset = 0
+        copy.pinnedOnLaunch = false; copy.hoverToExpand = true; copy.hoverDelay = 0.3
+        copy.expandOnExecution = false; copy.showWaveform = false
+        return copy.normalized()
+    }
 }
 
 public struct NotchGeometry {
@@ -197,7 +210,7 @@ public struct NotchGeometry {
         let attached = config.style == .attached
         let cutout = attached ? max(0, hardwareWidth) : 0
         let header: CGFloat = attached ? max(32, hardwareHeight) : 32
-        let restingWidth = attached ? cutout + CGFloat(config.wingWidth) * 2 : max(220, CGFloat(config.wingWidth) * 2 + 116)
+        let restingWidth = attached ? cutout + (config.hardwareMinimal ? 24 : CGFloat(config.wingWidth) * 2) : max(220, CGFloat(config.wingWidth) * 2 + 116)
         let availableWidth = max(1, screen.width - 16)
         let wide = config.expansionLayout == .horizontal
         let island = config.expansionLayout == .island
@@ -209,7 +222,7 @@ public struct NotchGeometry {
         // Island chrome: 28pt toolbar + two 16pt gaps + 64pt footer +
         // 12pt top / 22pt bottom padding. Content measurement excludes this.
         let bodyHeight = island ? max(100, measured) + 158 : wide ? max(grid.minimumHeight, measured) + horizontalControlsHeight : config.contentHeight
-        let height = min(max(1, screen.height - topOffset - 16), expanded ? header + CGFloat(bodyHeight) : header + 8)
+        let height = min(max(1, screen.height - topOffset - 16), expanded ? header + CGFloat(bodyHeight) : header + (config.hardwareMinimal && attached ? 0 : 8))
         let center = attached ? (hardwareCenter ?? screen.midX) : screen.midX + CGFloat(config.horizontalOffset)
         let x = min(max(center - width / 2, screen.minX + 8), screen.maxX - width - 8)
         return Self(frame: CGRect(x: x, y: screen.maxY - topOffset - height, width: width, height: height), headerHeight: header, cutoutWidth: cutout)

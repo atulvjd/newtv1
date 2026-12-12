@@ -30,6 +30,29 @@ private func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, 
 
 final class CommandTests {
     let parser = CommandParser()
+    func testHardwareBlackNotch() throws {
+        var original = NotchConfiguration()
+        original.finish = .glass; original.style = .floating
+        let black = original.hardwareBlack()
+        XCTAssertTrue(black.hardwareMinimal)
+        XCTAssertTrue(black.hoverToExpand)
+        XCTAssertEqual(black.hoverDelay, 0.3)
+        XCTAssertEqual(black.finish, .black); XCTAssertEqual(black.style, .attached)
+        XCTAssertEqual(black.opacity, 1); XCTAssertEqual(black.borderOpacity, 0)
+        XCTAssertEqual(black.shortcuts, original.shortcuts)
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let compact = NotchGeometry.calculate(screen: screen, hardwareWidth: 190, hardwareHeight: 38, expanded: false, configuration: black)
+        XCTAssertEqual(compact.frame.width, 214); XCTAssertEqual(compact.frame.height, 38)
+        XCTAssertEqual(compact.frame.maxY, screen.maxY)
+        let expanded = NotchGeometry.calculate(screen: screen, hardwareWidth: 190, hardwareHeight: 38, expanded: true, configuration: black, measuredGridHeight: 100)
+        XCTAssertEqual(expanded.frame.maxY, screen.maxY)
+        XCTAssertEqual(expanded.frame.midX, compact.frame.midX)
+        XCTAssertTrue(expanded.frame.height > compact.frame.height)
+        XCTAssertEqual(try NotchConfiguration.profile(JSONEncoder().encode(black)), black)
+        var legacy = try JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as! [String: Any]
+        legacy.removeValue(forKey: "hardwareMinimal")
+        XCTAssertFalse(try NotchConfiguration.profile(JSONSerialization.data(withJSONObject: legacy)).hardwareMinimal)
+    }
 
     func testInteractiveReviewPolicy() throws {
         let routine: [Action] = [.openApp("Safari"), .window("left half"), .volume(40), .system(.appearance(.dark))]
@@ -1311,6 +1334,7 @@ struct CoreChecks {
     static func main() {
         let suite = CommandTests()
         let cases: [(String, () throws -> Void)] = [
+            ("hardware-black notch attachment, compact geometry and profile compatibility", suite.testHardwareBlackNotch),
             ("interactive low-risk plans skip review while consequential plans retain it", suite.testInteractiveReviewPolicy),
             ("notch answer pagination preserves Unicode, whitespace and citations", suite.testAnswerPagination),
             ("app skills, literal drafts, attendees and review", suite.testAppSkills),
