@@ -1,5 +1,7 @@
 # Newtv1
 
+**Hardware black** is the minimal appearance: a fully opaque black surface attached to the top bezel, no glass, colored chrome, border or idle glow, and a resting footprint only 24 points wider than the hardware camera cutout. The camera cutout itself cannot display content. Answers expand immediately beneath it while remaining centered and attached. Hover expands after a 0.3-second delay; automatic execution expansion and the default waveform are disabled; explicit talk/review controls remain available. Timers and other modules stay in the activities menu instead of automatically replacing the minimal voice view. Notch Studio preserves all customization and provides **Restore previous appearance** for the one-time migration backup. The new profile field defaults off when importing older profiles.
+
 The focused notch keeps one status heading, the current transcript/answer, and one full-width action. The ellipsis menu holds pinning, activities, quick actions, workspace access and customization. Idle shortcut rows, the target-app badge and nested voice-card decoration are removed. Expanded geometry reserves room for controls with no scrolling; the nonactivating panel accepts keyboard focus for in-notch text correction.
 
 ## Finding your way around
