@@ -50,7 +50,6 @@ struct ContentView: View {
                         case .system: SystemControlsView(model: model, system: model.automation.system)
                         case .routines: RoutinesView(model: model, store: model.routines)
                         case .companion:
-                            homeShortcuts
                             CompanionView(model: model, speech: speech, speaker: model.speaker)
                         case .control: commandCenter
                         case .brain: brain
@@ -82,12 +81,12 @@ struct ContentView: View {
         .sheet(item: $model.pending, onDismiss: { model.reviewSheetDismissed() }) { plan in confirmation(plan) }
         .sheet(isPresented: $newWorkflow) { WorkflowEditor(model: model, workflow: nil) }
         .sheet(item: $editingWorkflow) { workflow in WorkflowEditor(model: model, workflow: workflow) }
-        .onAppear { lastPage = model.page }
+        .onAppear { lastPage = model.page; if !primaryPages.contains(model.page), model.page != .guide, model.page != .settings { moreTools = true } }
         .onChange(of: model.page) { page in
             if restoringNavigation { restoringNavigation = false }
             else { backPages = Array((backPages + [lastPage]).suffix(30)); forwardPages = [] }
             lastPage = page
-            if page.workspaceGroup == "Tools" { moreTools = true }
+            if !primaryPages.contains(page), page != .guide, page != .settings { moreTools = true }
         }
         .background {
             Button("") { searchFocused = true }.keyboardShortcut("k", modifiers: .command).hidden().accessibilityHidden(true)
@@ -121,6 +120,7 @@ struct ContentView: View {
         navigationSearch = ""
     }
     private func openFirstSearchResult() {
+        guard !navigationSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if let setting = settingMatches.first { openSetting(setting.tab) }
         else if let page = AppPage.allCases.first(where: matches) { model.page = page; searchFocused = false; navigationSearch = "" }
     }
@@ -132,32 +132,7 @@ struct ContentView: View {
         guard let page = forwardPages.popLast() else { return }
         backPages.append(model.page); restoringNavigation = true; model.page = page
     }
-    private var homeShortcuts: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Your Mac, at a glance").font(.system(size: 20, weight: .semibold, design: .rounded))
-                    Text("Talk to Newt below, or jump to a common task.").font(.system(size: 12)).foregroundStyle(muted)
-                }
-                Spacer()
-                Button("Settings") { openSetting("Setup") }.buttonStyle(WorkspaceButtonStyle())
-            }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 12)], spacing: 12) {
-                homeCard("Voice settings", detail: model.pushToTalk ? "Hold ⌥ Space to talk" : "Pause to send your request", icon: "mic") { openSetting("Voice") }
-                homeCard("Permissions", detail: model.accessibility && model.microphone && model.speechPermission ? "Core grants are enabled" : "Finish voice & Mac access", icon: "hand.raised") { openSetting("Access") }
-                homeCard("Customize notch", detail: "Appearance, layout & activities", icon: "rectangle.topthird.inset.filled") { model.page = .notch }
-            }
-        }
-    }
-    private func homeCard(_ title: String, detail: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack { Image(systemName: icon).font(.system(size: 18)).foregroundStyle(accent); Spacer(); Image(systemName: "arrow.up.right").font(.system(size: 10)).foregroundStyle(muted) }
-                Text(title).font(.system(size: 13, weight: .semibold))
-                Text(detail).font(.system(size: 11)).foregroundStyle(muted).lineLimit(2).frame(minHeight: 30, alignment: .topLeading)
-            }.padding(18).frame(maxWidth: .infinity, alignment: .leading).workspaceCard()
-        }.buttonStyle(.plain)
-    }
+    private let primaryPages: Set<AppPage> = [.companion, .jobs, .workflows, .notch]
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -166,7 +141,7 @@ struct ContentView: View {
                     .frame(width: 35, height: 35).background(accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Newtv1").font(.system(size: 18, weight: .semibold, design: .rounded)).tracking(-0.6)
-                    Text("A little more possible.").font(.system(size: 10)).foregroundStyle(muted)
+                    Text("Your Mac, within reach.").font(.system(size: 10)).foregroundStyle(muted)
                 }
                 Spacer(minLength: 0)
             }.padding(.horizontal, 20).padding(.top, 37).padding(.bottom, 18)
@@ -176,13 +151,10 @@ struct ContentView: View {
                     .onSubmit { openFirstSearchResult() }
                 if !navigationSearch.isEmpty { Button { navigationSearch = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(muted) }.buttonStyle(.plain).help("Clear page search") }
             }.padding(10).background(WorkspaceTheme.background.opacity(0.7), in: RoundedRectangle(cornerRadius: 9)).padding(.horizontal, 16).padding(.bottom, 14)
-            Button { settingsTab = "Setup"; model.page = .settings } label: {
-                Label("Set up features", systemImage: "list.bullet.clipboard").frame(maxWidth: .infinity, alignment: .leading)
-            }.buttonStyle(WorkspaceButtonStyle()).padding(.horizontal, 16).padding(.top, 8)
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 13) {
                     ForEach(navigationSearch.isEmpty ? ["Workspace", "Personalize"] : ["Workspace", "Tools", "Personalize", "App"], id: \.self) { group in
-                        let pages = AppPage.allCases.filter { $0.workspaceGroup == group && matches($0) }
+                        let pages = AppPage.allCases.filter { $0.workspaceGroup == group && matches($0) && (!navigationSearch.isEmpty || primaryPages.contains($0)) }
                         if !pages.isEmpty {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(group.uppercased()).font(.system(size: 9, weight: .medium)).tracking(1.3).foregroundStyle(muted.opacity(0.7)).padding(.horizontal, 14).padding(.bottom, 5)
@@ -192,7 +164,7 @@ struct ContentView: View {
                     }
                     if navigationSearch.isEmpty {
                         DisclosureGroup(isExpanded: $moreTools) {
-                            ForEach(AppPage.allCases.filter { $0.workspaceGroup == "Tools" }, id: \.self) { page in navigationRow(page) }
+                            ForEach(AppPage.allCases.filter { !primaryPages.contains($0) && $0 != .guide && $0 != .settings }, id: \.self) { page in navigationRow(page) }
                         } label: { Label("More tools", systemImage: "square.grid.2x2").font(.system(size: 12, weight: .medium)).foregroundStyle(muted) }
                             .padding(.horizontal, 10)
                     } else if !settingMatches.isEmpty {
@@ -240,7 +212,7 @@ struct ContentView: View {
                 Spacer()
                 if page == model.page { RoundedRectangle(cornerRadius: 2).fill(accent).frame(width: 3, height: 13) }
             }.foregroundStyle(page == model.page ? WorkspaceTheme.text : muted)
-                .padding(.horizontal, 13).frame(height: 32)
+                .padding(.horizontal, 13).frame(height: 38)
                 .background(page == model.page ? Color.white.opacity(0.065) : .clear, in: RoundedRectangle(cornerRadius: 8))
         }.buttonStyle(.plain).accessibilityAddTraits(page == model.page ? .isSelected : [])
     }
