@@ -19,46 +19,51 @@ struct CompanionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            HStack(alignment: .center, spacing: 20) {
-                WorkspaceHeading(title: "A thought away.", subtitle: "Ask a question. Make a plan. Get something done.")
-                Spacer()
-                NewtSignal(state: model.busy || speech.isTranscribing ? .working : speech.isCapturing ? .listening : .idle, level: speech.level, tint: tint, animated: model.notch.animations)
-                    .frame(width: 64, height: 64).accessibilityLabel("Newt status")
-            }.padding(.bottom, 6)
-            HStack(spacing: 4) {
-                ForEach(AssistantMode.allCases) { mode in
-                    Button { model.assistantMode = mode } label: {
-                        HStack(spacing: 7) { Image(systemName: mode.icon).font(.system(size: 12)); Text(mode.title).font(.system(size: 12, weight: .medium)) }
-                            .foregroundStyle(model.assistantMode == mode ? WorkspaceTheme.text : WorkspaceTheme.secondary)
-                            .frame(maxWidth: .infinity).frame(height: 40)
-                            .background(model.assistantMode == mode ? WorkspaceTheme.raised : .clear, in: RoundedRectangle(cornerRadius: 10))
-                    }.buttonStyle(.plain).disabled(model.busy || model.capturingScreen)
-                        .accessibilityAddTraits(model.assistantMode == mode ? .isSelected : [])
-                }
-            }.padding(5).background(card, in: RoundedRectangle(cornerRadius: 14))
+            VStack(alignment: .leading, spacing: 10) {
+                Text("A little less effort.")
+                    .font(.system(size: 36, weight: .medium, design: .rounded)).tracking(-1.2)
+                Text("Speak a request, ask a question, or start with a few words.")
+                    .font(.system(size: 14)).foregroundStyle(WorkspaceTheme.secondary)
+            }.padding(.top, 28).padding(.bottom, 12)
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Label(model.assistantMode.title, systemImage: model.assistantMode.icon).font(.system(size: 12, weight: .medium)).foregroundStyle(tint)
+                    Menu {
+                        ForEach(AssistantMode.allCases) { mode in
+                            Button { model.assistantMode = mode } label: { Label(mode.title, systemImage: mode.icon) }
+                        }
+                    } label: {
+                        Label(model.assistantMode.title, systemImage: model.assistantMode.icon)
+                            .font(.system(size: 12, weight: .medium)).padding(.horizontal, 11).padding(.vertical, 7)
+                            .background(WorkspaceTheme.raised, in: Capsule())
+                    }.menuStyle(.borderlessButton).fixedSize().disabled(model.busy || model.capturingScreen || model.pending != nil)
                     Spacer()
                     Text(model.busy ? "WORKING" : speaker.speaking ? "SPEAKING" : speech.isTranscribing ? "TRANSCRIBING" : speech.isListening ? "LISTENING" : "READY").font(.system(size: 9, design: .monospaced)).foregroundStyle(WorkspaceTheme.secondary)
                 }
-                Text(model.assistantMode.hint).font(.system(size: 22, weight: .medium, design: .rounded)).tracking(-0.4).padding(.vertical, 6)
+                if model.busy, let activity = model.activities.first {
+                    Text(activity.detail).font(.system(size: 12)).foregroundStyle(WorkspaceTheme.secondary).lineLimit(3)
+                } else {
+                    Text(model.assistantMode.hint).font(.system(size: 12)).foregroundStyle(WorkspaceTheme.secondary).lineLimit(2)
+                }
                 if model.assistantMode == .dictate {
                     Label("Typing into: \(model.targetName)", systemImage: "text.cursor").font(.system(size: 12)).foregroundStyle(WorkspaceTheme.secondary)
                     Text("Switch to the destination field first. Each pause inserts the recognized text. Say “\(model.wakePhraseLabel), stop dictation” to finish.").font(.system(size: 12)).foregroundStyle(WorkspaceTheme.secondary).lineSpacing(4)
                 } else {
                     HStack {
                         TextField(model.assistantMode == .agent ? "Describe a task for your Mac…" : model.assistantMode == .guide ? "What would you like help with on screen?" : "Ask Newt anything…", text: $prompt)
-                            .textFieldStyle(.plain).font(.system(size: 14)).onSubmit(send).frame(minHeight: 48)
-                        Button(action: send) { Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)).foregroundStyle(.black).frame(width: 36, height: 36).background(tint, in: Circle()) }.buttonStyle(.plain).disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.busy || model.capturingScreen)
-                    }.padding(16).background(WorkspaceTheme.background.opacity(0.7), in: RoundedRectangle(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(WorkspaceTheme.line))
+                            .textFieldStyle(.plain).font(.system(size: 21, weight: .regular)).onSubmit(send).frame(minHeight: 90)
+                        Button(action: send) { Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)).foregroundStyle(.black).frame(width: 36, height: 36).background(tint, in: Circle()) }.buttonStyle(.plain).disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.busy || model.capturingScreen || model.pending != nil)
+                    }.padding(.vertical, 8)
                 }
                 HStack(spacing: 10) {
-                    Button { model.toggleListening() } label: { Label(model.speechStarting ? "Cancel microphone startup" : speech.isTranscribing ? "Cancel transcription" : speech.isListening ? "Stop listening" : model.assistantMode == .dictate ? "Start dictation" : "Start listening", systemImage: speech.isListening ? "stop.fill" : "mic.fill") }.buttonStyle(WorkspaceButtonStyle(primary: true)).foregroundStyle(.black)
+                    Button {
+                        if model.pending != nil { model.openCommandCenter(page: .control) }
+                        else if model.busy { model.stop() }
+                        else { model.toggleListening() }
+                    } label: { Label(model.pending != nil ? "Review request" : model.busy ? "Stop task" : model.speechStarting ? "Cancel microphone startup" : speech.isTranscribing ? "Cancel transcription" : speech.isListening ? "Stop listening" : model.assistantMode == .dictate ? "Start dictation" : "Start listening", systemImage: speech.isListening ? "stop.fill" : "mic.fill") }.buttonStyle(WorkspaceButtonStyle(primary: true)).foregroundStyle(.black)
                     Text(speech.status != "Microphone off" ? speech.status : model.pushToTalk ? "Hold ⌥ Space · release to send" : model.continuousListening ? "⌥ Space · say \(model.wakePhraseLabel) first" : "⌥ Space · speak, then pause to send").font(.system(size: 11)).foregroundStyle(WorkspaceTheme.secondary).lineLimit(2)
                     Spacer(minLength: 0)
                     if speech.isCapturing { Button("Send now") { speech.finishUtterance() }.buttonStyle(WorkspaceButtonStyle()) }
-                    if model.busy || speaker.speaking { Button("Stop") { model.stop(); speech.stop() }.buttonStyle(WorkspaceButtonStyle()).foregroundStyle(.orange) }
+                    if speaker.speaking { Button("Stop speaking") { model.stop(); speech.stop() }.buttonStyle(WorkspaceButtonStyle()).foregroundStyle(.orange) }
                 }
                 if !speech.transcript.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
@@ -87,11 +92,12 @@ struct CompanionView: View {
                     HStack {
                         Toggle("Spoken replies", isOn: $model.speakAnswers).toggleStyle(WorkspaceToggleStyle()).controlSize(.mini).font(.system(size: 11)).fixedSize()
                         Spacer()
-                        Button("Test Mac voice") { model.speakAnswer("Hi, I'm Newt. I can answer questions, help with your screen, and guide you through your next task.") }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(tint)
+
                     }
                 }
             }.padding(26).workspaceCard()
             if !model.busy, speech.transcript.isEmpty, model.assistantMode != .dictate { suggestions }
+            if !model.activities.isEmpty, !model.busy { recentActivity }
 
             if model.assistantMode == .agent {
                 DisclosureGroup("Guided control options") {
@@ -104,7 +110,7 @@ struct CompanionView: View {
                 }.padding(20).workspaceCard()
             }
 
-            if model.assistantMode == .guide || model.assistantMode == .talk || model.capturedScreen != nil || model.capturingScreen {
+            if model.assistantMode == .guide || model.capturedScreen != nil || model.capturingScreen {
                 screenTools
             } else {
                 DisclosureGroup("Screen context") { screenTools.padding(.top, 12) }.font(.system(size: 12)).foregroundStyle(WorkspaceTheme.secondary)
@@ -139,9 +145,27 @@ struct CompanionView: View {
             .onChange(of: model.assistantMode) { _ in correctingTranscript = false }
     }
 
+    private var recentActivity: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack { Text("Recent activity").font(.system(size: 12, weight: .medium)).foregroundStyle(WorkspaceTheme.secondary); Spacer(); Button("View tasks") { model.page = .jobs }.font(.system(size: 11)).buttonStyle(.plain) }
+            ForEach(model.activities.prefix(3)) { item in
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: item.state == .success ? "checkmark.circle" : item.state == .failed ? "exclamationmark.circle" : "clock")
+                        .foregroundStyle(item.state == .failed ? Color.orange : WorkspaceTheme.secondary)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(item.command).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                        Text(item.detail).font(.system(size: 11)).foregroundStyle(WorkspaceTheme.secondary).lineLimit(2)
+                    }
+                    Spacer()
+                    Text(item.date, style: .time).font(.system(size: 10)).foregroundStyle(WorkspaceTheme.secondary)
+                }.padding(.vertical, 8)
+            }
+        }.padding(.vertical, 8)
+    }
+
     private var suggestions: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("A few places to start").font(.system(size: 12, weight: .medium)).foregroundStyle(WorkspaceTheme.secondary)
+            Text("TRY A REQUEST").font(.system(size: 12, weight: .medium)).foregroundStyle(WorkspaceTheme.secondary)
             HStack(spacing: 10) {
                 suggestion("Arrange my workspace", "rectangle.split.2x1", "Open Safari then left half", mode: .command)
                 suggestion("Help me understand", "sparkle", "Explain something new to me", mode: .talk)
@@ -151,10 +175,11 @@ struct CompanionView: View {
     }
     private func suggestion(_ title: String, _ icon: String, _ value: String, mode: AssistantMode) -> some View {
         Button { model.assistantMode = mode; prompt = value } label: {
-            VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 8) {
                 Image(systemName: icon).font(.system(size: 16, weight: .light)).foregroundStyle(tint)
                 HStack(alignment: .top) { Text(title).font(.system(size: 12, weight: .medium)).fixedSize(horizontal: false, vertical: true); Spacer(minLength: 0); Image(systemName: "arrow.up.right").font(.system(size: 9)).foregroundStyle(WorkspaceTheme.secondary) }
-            }.padding(18).frame(maxWidth: .infinity, alignment: .leading).workspaceCard()
+            }.padding(.horizontal, 12).padding(.vertical, 11).frame(maxWidth: .infinity, alignment: .leading)
+                .background(WorkspaceTheme.card, in: RoundedRectangle(cornerRadius: 10))
         }.buttonStyle(.plain)
     }
 
@@ -163,7 +188,7 @@ struct CompanionView: View {
     }
 
     private func send() {
-        guard !model.busy, !model.capturingScreen else { return }
+        guard !model.busy, !model.capturingScreen, model.pending == nil else { return }
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if model.assistantMode == .agent, guidedConsent { model.startGuidedAgent(text); guidedConsent = false }
