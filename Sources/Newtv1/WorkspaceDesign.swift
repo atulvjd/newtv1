@@ -2,13 +2,13 @@ import SwiftUI
 import Newtv1Core
 
 enum WorkspaceTheme {
-    static let background = Color(red: 0.065, green: 0.073, blue: 0.080)
-    static let sidebar = Color(red: 0.080, green: 0.089, blue: 0.097)
-    static let card = Color(red: 0.100, green: 0.112, blue: 0.122)
-    static let raised = Color(red: 0.130, green: 0.145, blue: 0.156)
-    static let accent = Color(red: 0.72, green: 0.89, blue: 0.80)
+    static let background = Color(white: 0.055)
+    static let sidebar = Color(white: 0.070)
+    static let card = Color(white: 0.090)
+    static let raised = Color(white: 0.135)
+    static let accent = Color(white: 0.94)
     static let text = Color(red: 0.93, green: 0.94, blue: 0.94)
-    static let secondary = Color(red: 0.64, green: 0.68, blue: 0.70)
+    static let secondary = Color(white: 0.64)
     static let line = Color.white.opacity(0.075)
 }
 
