@@ -63,14 +63,14 @@ final class AppModel: ObservableObject {
     var onShowNotchAnswer: (() -> Void)?
     @Published var busy = false
     @Published var undoSummary = ""
-    private var taskUndo: [(String, () async throws -> Void)] = []
+    private let taskUndo = UndoJournal()
     private var lastInteractiveActions: [Action] = []
     @Published var teachingName: String?
     @Published var teachingCommands: [String] = []
     @Published var pending: CommandPlan?
     @Published var error: String?
     @Published var targetName = "Choose an app"
-    @Published var accessibility = AXIsProcessTrusted()
+    @Published var accessibility = PermissionHealth.controlAccess
     @Published var blockedForAccessibility: CommandPlan?
     @Published var accessibilityIssue = false
     var controlPermissionName: String { ControlPermission.paneName(macOSMajorVersion: ProcessInfo.processInfo.operatingSystemVersion.majorVersion) }
@@ -189,6 +189,7 @@ final class AppModel: ObservableObject {
     @Published var workflows: [Workflow] { didSet { saveWorkflows() } }
     let speech = SpeechController()
     let automation = Automation()
+    let updates = UpdateCenter()
     let permissionHealth = PermissionHealth()
     var onOpenCommandCenter: (() -> Void)?
     var onPreviewNotch: (() -> Void)?
@@ -286,6 +287,7 @@ final class AppModel: ObservableObject {
                 self.updateTarget(app)
             }
         }
+        updates.scheduledCheck()
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -293,13 +295,26 @@ final class AppModel: ObservableObject {
                 if let screen = self.capturedScreen, !self.busy, !self.capturingScreen, !ScreenContextPolicy.isFresh(screen.capturedAt) { self.clearScreenContext() }
                 if let end = self.automation.system.awakeUntil, end <= Date() { self.automation.system.endKeepAwake() }
                 self.utilityTicks += 1
+                if self.utilityTicks % 1800 == 0 { self.updates.scheduledCheck() }
                 if self.utilityTicks % 5 == 0 { self.files.refresh(); self.calendar.refresh() }
                 for name in self.routines.tick() { self.notices.add("Routine ready: " + name, detail: "Review its steps in Routines before running."); self.onPreviewNotch?() }
                 self.runApprovedRoutineIfReady()
             }
         }
         speech.onUtterance = { [weak self] text in self?.receiveVoice(text) }
-        speech.onFailure = { [weak self] message in self?.error = message; self?.voiceTaskID = nil; self?.testingSpeech = false }
+        speech.onFailure = { [weak self] message in
+            guard let self else { return }
+            self.error = message
+            self.voiceTaskID = nil
+            self.testingSpeech = false
+            self.hotkeyHeld = false
+            self.hotkeyCaptureWasHold = false
+            self.armedByHotkey = false
+            self.speechStarting = false
+            self.speechStartID = UUID()
+            self.speechStartTask?.cancel()
+            self.speechStartTask = nil
+        }
         hotkey.onToggle = { [weak self] in Task { @MainActor in self?.hotkeyDown() } }
         hotkey.onRelease = { [weak self] in Task { @MainActor in self?.hotkeyUp() } }
         hotkeyAvailable = hotkey.register()
@@ -320,13 +335,12 @@ final class AppModel: ObservableObject {
     }
 
     func refreshPermissions() {
-        accessibility = AXIsProcessTrusted()
+        accessibility = PermissionHealth.controlAccess
         if accessibility, accessibilityIssue {
             accessibilityIssue = false
             error = nil
         }
-        microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-        speechPermission = SFSpeechRecognizer.authorizationStatus() == .authorized
+        (microphone, speechPermission) = PermissionHealth.voiceAccess
         if let end = notchTimerEnd, end <= Date() { notchTimerEnd = nil; notchTimerFinished = true; notices.add("Timer finished", detail: "Your notch timer has ended."); onPreviewNotch?() }
     }
 
@@ -394,7 +408,7 @@ final class AppModel: ObservableObject {
             }
             error = nil
             testingSpeech = testing
-            if !testing, assistantMode == .dictate, !AXIsProcessTrusted() {
+            if !testing, assistantMode == .dictate, !PermissionHealth.controlAccess {
                 accessibilityIssue = true; error = "Dictation needs Mac control access to type into another app."; openCommandCenter(page: .settings); return
             }
             if automaticLanguage, !aiProvider.supportsTranscription { error = "ChatGPT sign-in uses Apple speech recognition. Turn off Automatic language recognition in Settings → Voice."; return }
@@ -728,9 +742,7 @@ final class AppModel: ObservableObject {
     }
 
     func aiCredential(for provider: AIProvider) async throws -> String {
-        if provider == .chatGPT { return try await chatGPT.accessToken() }
-        guard let key = try KeychainStore.load(provider: provider) else { throw Newtv1Failure("Connect " + provider.title + " in Settings → AI.") }
-        return key
+        try await ProviderCredentials.resolve(provider)
     }
 
     func saveOpenAIKey(_ value: String) throws {
@@ -819,7 +831,7 @@ final class AppModel: ObservableObject {
         updateJob(jobID, status: .running, detail: "Executing the approved plan.", steps: plan.actions.map(\.summary))
         if jobID != nil, plan.requiresAccessibility { automation.watchForUserInterruption { [weak self] in self?.stop() } }
         busy = true
-        taskUndo = []; undoSummary = ""
+        taskUndo.clear(); undoSummary = ""
         lastInteractiveActions = plan.actions
         let activity = Activity(command: plan.transcript, detail: "Preparing \(plan.actions.count) step\(plan.actions.count == 1 ? "" : "s")…", state: .running)
         activities.insert(activity, at: 0)
@@ -833,9 +845,7 @@ final class AppModel: ObservableObject {
                     updateJob(jobID, status: .running, detail: "Step \(index + 1)/\(plan.actions.count): \(action.summary)")
                     if let i = agentJobs.firstIndex(where: { $0.id == jobID }) { agentJobs[i].remaining = Array(plan.actions.dropFirst(index)) }
                     let before = jobID != nil ? automation.localObservation() : ""
-                    let inverse = try? await automation.captureUndo(action)
-                    let result = try await automation.execute(action)
-                    if let inverse { taskUndo.append((action.summary, inverse)) }
+                    let result = try await CommandExecution.perform(action, using: automation, journal: taskUndo)
                     undoSummary = taskUndo.isEmpty ? "" : "Undo \(taskUndo.count) supported step(s) from the last task. Other steps remain unchanged."
                     if case .alert(.show) = action { openCommandCenter(page: .utilities) }
                     if !automation.alerts.items.isEmpty, notch.hiddenSections.contains(.timer) {
@@ -887,8 +897,7 @@ final class AppModel: ObservableObject {
     func undoLastTask() {
         guard !busy, pending == nil, !taskUndo.isEmpty else { error = "No supported completed steps are available to undo."; return }
         speech.stop(); busy = true; error = nil
-        let steps = taskUndo.reversed()
-        taskUndo = []; undoSummary = ""
+        let steps = taskUndo.take(); undoSummary = ""
         execution = Task {
             defer { busy = false; execution = nil }
             do {
@@ -919,8 +928,7 @@ final class AppModel: ObservableObject {
     }
 
     func requestAccessibility() {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
+        PermissionHealth.requestControlOnce()
         if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 {
             // The legacy Privacy_Accessibility anchor opens only the root pane on this OS.
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security") { NSWorkspace.shared.open(url) }
@@ -948,13 +956,7 @@ final class AppModel: ObservableObject {
     }
 
     func saveWorkflow(name: String, commands: String, replacing id: UUID? = nil) throws {
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, !commands.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Newtv1Failure("Give the workflow a name and at least one command.") }
-        guard !workflows.contains(where: { $0.id != id && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) else { throw Newtv1Failure("That workflow name is already taken.") }
-        let workflow = Workflow(id: id ?? UUID(), name: name, commands: commands)
-        var proposed = workflows.filter { $0.id != id }; proposed.append(workflow)
-        _ = try WorkflowResolver().expand(CommandPlan(transcript: name, actions: [.workflow(name)]), workflows: proposed)
-        workflows = proposed
+        workflows = try WorkflowTeaching.replacing(id, name: name, commands: commands, in: workflows)
     }
 
     private func saveWorkflows() {
@@ -1064,10 +1066,7 @@ final class AppModel: ObservableObject {
     }
 
     private func beginAgentJob(_ goal: String) -> UUID {
-        var job = AgentJob(goal: goal)
-        job.provider = aiProvider.rawValue
-        job.conversation = [ConversationTurn(role: "user", content: String(goal.prefix(4000)))]
-        agentJobs.insert(job, at: 0); agentJobs = Array(agentJobs.prefix(25))
+        let job = TaskOrchestrator.begin(goal, provider: aiProvider, jobs: &agentJobs)
         return job.id
     }
     private func appendJobTurn(_ id: UUID?, role: String, content: String) {
@@ -1223,13 +1222,7 @@ final class AppModel: ObservableObject {
         } catch { /* Keep the current task usable when local history cannot be written. */ }
     }
     private func loadTaskHistory() {
-        guard rememberConversations, let size = try? tasksURL.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 2_000_000,
-              let data = try? Data(contentsOf: tasksURL), var jobs = try? JSONDecoder().decode([AgentJob].self, from: data) else { return }
-        jobs = Array(jobs.prefix(25))
-        for i in jobs.indices where [.planning, .running, .review].contains(jobs[i].status) {
-            jobs[i].status = .cancelled; jobs[i].detail = "Interrupted by app restart. Inspect the app and review remaining steps before continuing."
-        }
-        agentJobs = jobs
+        if rememberConversations, let jobs = TaskHistory.restore(tasksURL) { agentJobs = jobs }
     }
 
     private var historyURL: URL {

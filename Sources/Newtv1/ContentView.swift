@@ -149,7 +149,7 @@ struct ContentView: View {
                 Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(muted)
                 TextField("Search pages & settings", text: $navigationSearch).textFieldStyle(.plain).font(.system(size: 12)).focused($searchFocused).accessibilityLabel("Search pages and settings, Command K")
                     .onSubmit { openFirstSearchResult() }
-                if !navigationSearch.isEmpty { Button { navigationSearch = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(muted) }.buttonStyle(.plain).help("Clear page search") }
+                if !navigationSearch.isEmpty { Button { navigationSearch = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(muted) }.buttonStyle(.plain).help("Clear page search").accessibilityLabel("Clear page search") }
             }.padding(10).background(WorkspaceTheme.background.opacity(0.7), in: RoundedRectangle(cornerRadius: 9)).padding(.horizontal, 16).padding(.bottom, 14)
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 13) {
@@ -277,7 +277,7 @@ struct ContentView: View {
                 if model.busy {
                     Button("Stop") { model.stop() }.foregroundStyle(.orange).buttonStyle(.plain)
                 } else {
-                    Button { model.submit() } label: { Image(systemName: "arrow.up").font(.system(size: 13, weight: .semibold)).foregroundStyle(.black).frame(width: 30, height: 30).background(accent, in: RoundedRectangle(cornerRadius: 7)) }.buttonStyle(.plain).disabled(model.input.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button { model.submit() } label: { Image(systemName: "arrow.up").font(.system(size: 13, weight: .semibold)).foregroundStyle(.black).frame(width: 30, height: 30).background(accent, in: RoundedRectangle(cornerRadius: 7)) }.buttonStyle(.plain).accessibilityLabel("Run command").disabled(model.input.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }.padding(12).background(surface, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.09)))
             HStack(spacing: 12) {
@@ -512,7 +512,7 @@ struct ContentView: View {
 
     private var advancedSettings: some View {
         VStack(alignment: .leading, spacing: 20) {
-            UpdateCenterView()
+            UpdateCenterView(center: model.updates)
             VStack(alignment: .leading, spacing: 18) {
                 Toggle(isOn: $model.useLocalPlanner) { VStack(alignment: .leading, spacing: 5) { Text("Natural language with Ollama").font(.system(size: 13, weight: .medium)); Text("Routine interactive app, window, volume and appearance commands run directly. Other generated plans retain review.").font(.system(size: 11)).foregroundStyle(muted) } }.toggleStyle(WorkspaceToggleStyle())
                 HStack { Text("Installed model").font(.system(size: 12)); TextField("Your local model name", text: $model.localModel).textFieldStyle(WorkspaceFieldStyle()).font(.system(size: 12, design: .monospaced)) }
