@@ -43,6 +43,17 @@ struct VoiceDiagnosticsView: View {
             } else if model.busy, let activity = model.activities.first {
                 Text(activity.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
             }
+            if !compact, !speech.events.isEmpty {
+                DisclosureGroup("Recent voice checks · \(speech.events.count)") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Last 12 requests in memory. Durations include transcription.").foregroundStyle(.secondary)
+                        ForEach(Array(speech.events.enumerated()), id: \.offset) { row in
+                            Text(row.element).monospacedDigit()
+                        }
+                        Button("Clear diagnostics") { speech.clearEvents() }
+                    }.font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
             if !compact, !model.capturedVoiceCommand.isEmpty {
                 Text("Captured: “\(model.capturedVoiceCommand)”").font(.system(size: 12)).textSelection(.enabled)
                 if let date = model.voiceCapturedAt { Text(date.formatted(date: .abbreviated, time: .standard)).font(.system(size: 10)).foregroundStyle(.secondary) }

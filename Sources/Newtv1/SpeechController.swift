@@ -37,6 +37,49 @@ final class SpeechController: ObservableObject {
     private var recordings: [URL] = []
     private var audioStarted: TimeInterval?
     private var endpoint = SpeechEndpoint(now: ProcessInfo.processInfo.systemUptime)
+    @Published private(set) var events: [String] = []
+    private var started: TimeInterval = 0
+    private var inputID: UInt32 = 0
+    private var watchdog: Task<Void, Never>?
+    private var sleepObserver: NSObjectProtocol?
+
+    private enum Event: String { case captured, interrupted, failed, cancelled, silence }
+    private func record(_ event: Event) {
+        let elapsed = max(0, now - started)
+        events = Array((["\(event.rawValue) · \(automaticLanguage ? "cloud" : "Apple") · \(String(format: "%.1f", elapsed)) s"] + events).prefix(12))
+    }
+    func clearEvents() { events = [] }
+
+    private func interrupt(_ token: UUID, _ reason: VoiceRequestLifecycle.Interruption) {
+        guard lifecycle.interrupt(token) else { return }
+        record(.interrupted)
+        transcript = ""
+        fail(reason.rawValue + ". Request cancelled. Check Sound or Privacy settings and start again.")
+    }
+
+    private func checkAccess(_ token: UUID) -> Bool {
+        guard lifecycle.accepts(token) else { return false }
+        let access = PermissionHealth.voiceAccess
+        if let reason = VoiceRequestLifecycle.interruption(input: inputID, current: SystemAudio.selected(.input),
+            microphone: access.microphone, requiresSpeech: !automaticLanguage, speech: access.speech) {
+            interrupt(token, reason)
+            return false
+        }
+        return true
+    }
+
+    private func watchInput(_ token: UUID) -> Bool {
+        inputID = SystemAudio.selected(.input)
+        guard checkAccess(token) else { return false }
+        watchdog = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
+                guard let self, self.checkAccess(token) else { return }
+            }
+        }
+        return true
+    }
+
     private var startToken = UUID()
     private var generation = UUID()
     private var segmentStarted = 0.0
@@ -45,7 +88,7 @@ final class SpeechController: ObservableObject {
     private var segmentText = ""
     private var finishing = false
     private var rotating = false
-    private var delivered = false
+    private var lifecycle = VoiceRequestLifecycle()
     private var allowNetwork = false
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
@@ -84,7 +127,12 @@ final class SpeechController: ObservableObject {
 
     func start(allowNetwork: Bool) async {
         guard !isListening, !checkingEngine else { return }
-        let token = UUID()
+        if lifecycle.session != nil { stop() }
+        let token = lifecycle.begin()
+        started = now
+        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.interrupt(token, .sleep) }
+        }
         startToken = token
         status = "Checking microphone…"
         let microphoneStatus = AVCaptureDevice.authorizationStatus(for: .audio)
@@ -94,21 +142,37 @@ final class SpeechController: ObservableObject {
         guard startToken == token, !Task.isCancelled else { return }
         guard microphone else { fail("Allow Microphone for Newtv1 in Privacy & Security."); return }
         transcript = ""
-        delivered = false
         self.allowNetwork = allowNetwork
         if automaticLanguage {
             guard let transcribeAudio else { fail("Configure the AI provider key before using automatic language recognition."); return }
             cloud.transcribe = transcribeAudio
             cloud.silenceDuration = silenceDuration
             cloud.continuousListening = continuousListening
-            cloud.onText = { [weak self] text in self?.deliver(text) }
-            cloud.onLevel = { [weak self] value in self?.level = value }
-            cloud.onStatus = { [weak self] message in self?.setStatus(message) }
-            cloud.onFailure = { [weak self] message in self?.fail(message) }
-            cloud.onTranscribing = { [weak self] active in self?.isTranscribing = active }
-            cloud.onFinished = { [weak self] in self?.stop() }
+            cloud.onText = { [weak self] text in
+                guard let self, self.lifecycle.accepts(token) else { return }; self.deliver(text)
+            }
+            cloud.onLevel = { [weak self] value in
+                guard let self, self.lifecycle.accepts(token) else { return }; self.level = value
+            }
+            cloud.onStatus = { [weak self] message in
+                guard let self, self.lifecycle.accepts(token) else { return }; self.setStatus(message)
+            }
+            cloud.onFailure = { [weak self] message in
+                guard let self, self.lifecycle.accepts(token) else { return }; self.fail(message)
+            }
+            cloud.onTranscribing = { [weak self] active in
+                guard let self, self.lifecycle.accepts(token) else { return }; if active { self.lifecycle.finalize(token) }; self.isTranscribing = active
+            }
+            cloud.onFinished = { [weak self] message in
+                guard let self, self.lifecycle.accepts(token) else { return }
+                if message != nil { self.record(.silence); self.lifecycle.cancel() }
+                self.stop()
+                if let message { self.setStatus(message) }
+            }
             do {
                 isListening = true
+                lifecycle.listen(token)
+                guard watchInput(token) else { return }
                 try cloud.start(hold: !submitsOnPause)
             } catch { fail(error.localizedDescription) }
             return
@@ -124,6 +188,8 @@ final class SpeechController: ObservableObject {
             return
         }
         isListening = true
+        lifecycle.listen(token)
+        guard watchInput(token) else { return }
         resetUtterance()
         beginSegment()
         guard isListening else { return }
@@ -143,7 +209,6 @@ final class SpeechController: ObservableObject {
         committedText = ""
         segmentText = ""
         transcript = ""
-        delivered = false
         finishing = false
         rotating = false
     }
@@ -226,6 +291,8 @@ final class SpeechController: ObservableObject {
         guard isListening, !finishing, !rotating else { return }
         switch endpoint.state(now: now) {
         case .idleTimeout:
+            record(.silence)
+            lifecycle.cancel()
             stop()
             status = "No speech heard · press Start listening to try again"
         case .durationLimit:
@@ -264,8 +331,9 @@ final class SpeechController: ObservableObject {
 
     func finishUtterance() {
         guard isListening else { return }
-        if automaticLanguage { cloud.finish(); return }
+        if automaticLanguage { if let token = lifecycle.session { lifecycle.finalize(token) }; cloud.finish(); return }
         guard !finishing else { return }
+        if let token = lifecycle.session { lifecycle.finalize(token) }
         finishing = true
         rotating = false
         restartTask?.cancel()
@@ -344,6 +412,8 @@ final class SpeechController: ObservableObject {
     private func completeUtterance() {
         let text = joinedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
+            record(.silence)
+            lifecycle.cancel()
             stop()
             status = "No words recognized · check your input device and recognition language"
             return
@@ -352,10 +422,11 @@ final class SpeechController: ObservableObject {
     }
 
     private func deliver(_ text: String) {
-        guard isListening, !delivered else { return }
+        guard isListening, let token = lifecycle.session else { return }
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        delivered = true
+        guard checkAccess(token), lifecycle.claim(token, text: text) else { return }
+        record(.captured)
         transcript = text
         let continueAfter = continuousListening && submitsOnPause
         if !continueAfter {
@@ -365,13 +436,19 @@ final class SpeechController: ObservableObject {
             tearDownSegment()
         }
         onUtterance?(text)
-        if continueAfter, isListening {
-            if automaticLanguage { delivered = false }
-            else { resetUtterance(); beginSegment() }
+        if continueAfter, isListening, lifecycle.listen(token) {
+            started = now
+            if !automaticLanguage { resetUtterance(); beginSegment() }
         }
     }
 
     func stop() {
+        if let token = lifecycle.session, lifecycle.accepts(token) { record(.cancelled) }
+        lifecycle.cancel()
+        watchdog?.cancel()
+        watchdog = nil
+        if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
+        sleepObserver = nil
         startToken = UUID()
         isListening = false
         isTranscribing = false
@@ -410,6 +487,7 @@ final class SpeechController: ObservableObject {
     }
 
     private func fail(_ message: String) {
+        if lifecycle.session != nil { record(.failed); lifecycle.cancel() }
         stop()
         status = message
         onFailure?(message)

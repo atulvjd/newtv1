@@ -8,7 +8,7 @@ final class CloudSpeechRecorder {
     var onLevel: ((Float) -> Void)?
     var onStatus: ((String) -> Void)?
     var onFailure: ((String) -> Void)?
-    var onFinished: (() -> Void)?
+    var onFinished: ((String?) -> Void)?
     var transcribe: ((Data) async throws -> String)?
     var onTranscribing: ((Bool) -> Void)?
     var silenceDuration: TimeInterval = 2
@@ -35,6 +35,7 @@ final class CloudSpeechRecorder {
 
     private func recordSegment() throws {
         guard running else { return }
+        generation = UUID()
         let token = generation
         endpoint = SpeechEndpoint(silenceDuration: silenceDuration, now: now, usesSpeechClassification: true)
         try capture.start(recording: true, onSample: { [weak self] power, rms, timestamp in
@@ -62,7 +63,7 @@ final class CloudSpeechRecorder {
         timer = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
-                guard let self, self.running, self.recording else { return }
+                guard let self, self.running, self.recording, self.generation == token else { return }
                 self.tick()
             }
         }
@@ -73,8 +74,7 @@ final class CloudSpeechRecorder {
         switch endpoint.state(now: now) {
         case .idleTimeout:
             stop()
-            onFinished?()
-            onStatus?("No speech heard · press Start listening to try again")
+            onFinished?("No speech heard · press Start listening to try again")
             return
         case .durationLimit:
             fail("This request reached the three-minute recording limit. Try a shorter request.")
@@ -108,8 +108,7 @@ final class CloudSpeechRecorder {
         onLevel?(0)
         guard endpoint.hasSpeech else {
             stop()
-            onFinished?()
-            onStatus?("No speech heard · press Start listening to try again")
+            onFinished?("No speech heard · press Start listening to try again")
             return
         }
         guard let transcribe else { fail("Configure cloud transcription in Settings."); return }
@@ -136,8 +135,7 @@ final class CloudSpeechRecorder {
                 self.segments = []
                 guard !text.isEmpty else {
                     self.stop()
-                    self.onFinished?()
-                    self.onStatus?("No words recognized · check your microphone and try again")
+                    self.onFinished?("No words recognized · check your microphone and try again")
                     return
                 }
                 self.onText?(text)
@@ -147,7 +145,7 @@ final class CloudSpeechRecorder {
                     try self.recordSegment()
                 } else {
                     self.stop()
-                    self.onFinished?()
+                    self.onFinished?(nil)
                 }
             } catch {
                 if self.generation == token, !Task.isCancelled { self.fail(error.localizedDescription) }

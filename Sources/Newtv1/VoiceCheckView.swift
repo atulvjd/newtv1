@@ -10,7 +10,7 @@ struct VoiceCheckView: View {
             VoiceDiagnosticsView(model: model, speech: speech)
             Divider()
             Label("Voice check", systemImage: "mic.badge.waveform").font(.system(size: 14, weight: .medium))
-            Text("Say a sentence, then stay quiet for two seconds. This check displays your words without running a command.")
+            Text("Say a sentence, then pause for \(model.speechPauseDuration, specifier: "%.1f") seconds. This check displays your words without running a command.")
                 .font(.system(size: 11)).foregroundStyle(WorkspaceTheme.secondary)
             Text("Input: " + (system.inputs.first(where: { $0.id == system.inputID })?.name ?? "No microphone found"))
             if system.microphoneMuted {
