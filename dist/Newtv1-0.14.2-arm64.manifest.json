@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "version": "0.14.2",
+  "build": 28,
+  "commit": "026597d7140e74f841e2f51e9f667c27f7af59fd",
+  "workingTreeDirty": true,
+  "architectures": [
+    "arm64"
+  ],
+  "artifact": "Newtv1-0.14.2-arm64.dmg",
+  "bytes": 5664359,
+  "sha256": "eb935a2e8b5699b70d723fc789135a5b33a8876863a83c0681c2ebb3a416e65a",
+  "signing": "ad-hoc",
+  "notarization": "not-verified",
+  "channel": "developer-preview",
+  "helpers": {
+    "Newtv1BrowserHost": {
+      "version": "0.14.2",
+      "build": 28,
+      "sha256": "b02f99757c41bce48031646fc1f76aed50f71ca1a6ced3844df48e009502d4bc"
+    },
+    "Newtv1ScreenReader": {
+      "version": "0.14.2",
+      "build": 28,
+      "sha256": "bed3820ff33118142387c82ff02699107f743ae176a81b354edf8871a3b402c4"
+    }
+  }
+}
