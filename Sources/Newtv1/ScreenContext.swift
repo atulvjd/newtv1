@@ -17,7 +17,7 @@ struct CapturedScreen: Identifiable {
 enum ScreenContext {
     static func capture(displayChoice: String) async throws -> CapturedScreen {
         guard CGPreflightScreenCaptureAccess() else {
-            CGRequestScreenCaptureAccess()
+            PermissionHealth.requestScreenOnce()
             throw Newtv1Failure("Allow Newtv1 in Privacy & Security → Screen & System Audio Recording, then reopen it. Nothing was captured or sent.")
         }
         guard #available(macOS 14, *) else { throw Newtv1Failure("Screen guidance requires macOS 14 or newer. Other modes remain available.") }

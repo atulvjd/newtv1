@@ -57,7 +57,13 @@ final class CalendarStore: ObservableObject {
         Task {
             do {
                 let allowed: Bool
-                if #available(macOS 14, *) { allowed = try await store.requestFullAccessToEvents() }
+                let status = EKEventStore.authorizationStatus(for: .event)
+                if status == .denied || status == .restricted { allowed = false }
+                else if #available(macOS 14, *) {
+                    if status == .fullAccess { allowed = true }
+                    else { allowed = try await store.requestFullAccessToEvents() }
+                }
+                else if status == .authorized { allowed = true }
                 else { allowed = try await store.requestAccess(to: .event) }
                 enabled = allowed; UserDefaults.standard.set(allowed, forKey: "calendarEnabled")
                 message = allowed ? "No events in the next 24 hours." : "Calendar access is off. Enable it in Privacy & Security → Calendars."

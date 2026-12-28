@@ -306,7 +306,7 @@ final class Automation {
         case .mute(let muted): _ = try await runner.run("/usr/bin/osascript", ["-e", "set volume output muted \(muted ? "true" : "false")"])
         case .screenshot:
             guard CGPreflightScreenCaptureAccess() else {
-                CGRequestScreenCaptureAccess()
+                PermissionHealth.requestScreenOnce()
                 throw Newtv1Failure("Enable Screen Recording for Newtv1 in System Settings, then retry the screenshot.")
             }
             let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
@@ -350,7 +350,14 @@ final class Automation {
         case .workspace(let name, let restore):
             return try windowWorkspace(name: name, restore: restore)
         case .file(let action):
-            return try await Task.detached(priority: .userInitiated) { try Self.performFileAction(action) }.value
+            do {
+                let result = try await Task.detached(priority: .userInitiated) { try Self.performFileAction(action) }.value
+                PermissionHealth.lastFileAccess = "Last action succeeded"
+                return result
+            } catch let error as CocoaError where error.code == .fileReadNoPermission || error.code == .fileWriteNoPermission {
+                PermissionHealth.lastFileAccess = "Last action denied"
+                throw Newtv1Failure("Check folder permissions and Privacy & Security → Files and Folders for Newtv1. Inspect the destination before retrying.")
+            }
         case .findFiles(let query):
             guard query.count <= 200, !query.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
                 throw Newtv1Failure("Use a filename of up to 200 characters.")

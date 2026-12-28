@@ -1,3 +1,4 @@
+import Newtv1Core
 import AppKit
 import ApplicationServices
 import AVFoundation
@@ -9,6 +10,39 @@ import SwiftUI
 
 @MainActor
 final class PermissionHealth: ObservableObject {
+    static func requestScreenOnce() {
+        guard !CGPreflightScreenCaptureAccess(), !UserDefaults.standard.bool(forKey: "screenPromptShown") else { return }
+        UserDefaults.standard.set(true, forKey: "screenPromptShown")
+        CGRequestScreenCaptureAccess()
+    }
+
+    static func requestControlOnce() {
+        guard !controlAccess, !UserDefaults.standard.bool(forKey: "controlPromptShown") else { return }
+        UserDefaults.standard.set(true, forKey: "controlPromptShown")
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(options)
+    }
+
+    static var lastFileAccess = "Per location"
+
+    static var voiceAccess: (microphone: Bool, speech: Bool) {
+        (AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+         SFSpeechRecognizer.authorizationStatus() == .authorized)
+    }
+    static var controlAccess: Bool { AXIsProcessTrusted() }
+
+    // Never launch an app or prompt for consent during a health refresh.
+    private func automationStatus() -> String {
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first != nil else { return "Unavailable" }
+        let target = NSAppleEventDescriptor(bundleIdentifier: "com.apple.finder")
+        switch AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, false) {
+        case noErr: return "Granted for Finder"
+        case -1743: return "Denied for Finder"
+        case -1744: return "Not requested"
+        default: return "Unknown"
+        }
+    }
+
     struct Grant: Identifiable {
         let id: String
         let title: String
@@ -51,7 +85,7 @@ final class PermissionHealth: ObservableObject {
         case .restricted: speech = ("Restricted by policy", false)
         @unknown default: speech = ("Unknown", false)
         }
-        let control = AXIsProcessTrusted(), screen = CGPreflightScreenCaptureAccess()
+        let control = Self.controlAccess, screen = CGPreflightScreenCaptureAccess()
         let notifications = await UNUserNotificationCenter.current().notificationSettings()
         let notificationsAllowed = notifications.authorizationStatus == .authorized || notifications.authorizationStatus == .provisional
         let calendarStatus = EKEventStore.authorizationStatus(for: .event)
@@ -64,7 +98,13 @@ final class PermissionHealth: ObservableObject {
             calendarAllowed = calendarStatus == .authorized
             calendarLabel = calendarAllowed ? "Granted" : calendarStatus == .notDetermined ? "Not requested" : "Not granted"
         }
+        let automation = automationStatus()
+        let bridge = try? BrowserBridge.read("state.json", as: BrowserBridgeState.self)
+        let connected = bridge?.live == true && bridge?.snapshot != nil && (bridge?.updatedAt.timeIntervalSinceNow ?? 1) <= 0
         grants = [
+            Grant(id: "automation", title: "Automation · Finder", status: automation, detail: "For Finder file actions, enable Finder under Newtv1 in Automation. Other apps have separate grants.", allowed: automation == "Granted for Finder", pane: "Automation"),
+            Grant(id: "files", title: "Files and folders", status: Self.lastFileAccess, detail: "Access varies by folder. If a file action fails, check that folder under Newtv1 and retry manually.", allowed: false, pane: "FilesAndFolders"),
+            Grant(id: "browser", title: "Browser extension", status: connected ? "Live tab" : "No live tab", detail: "Open the extension on the tab you want to share, connect it, then refresh here.", allowed: connected, pane: ""),
             Grant(id: "control", title: "Mac control", status: control ? "Granted" : "Not granted", detail: "Clicking, typing, shortcuts, and window layouts.", allowed: control, pane: "Accessibility"),
             Grant(id: "mic", title: "Microphone", status: mic.0, detail: "Voice capture while listening is active.", allowed: mic.1, pane: "Microphone"),
             Grant(id: "speech", title: "Speech recognition", status: speech.0, detail: "Apple speech transcription.", allowed: speech.1, pane: "SpeechRecognition"),
@@ -127,6 +167,7 @@ struct PermissionHealthView: View {
                 if health.adHoc { Text("Development signing ties identity to this binary. A stable Apple signing certificate is needed for continuity across rebuilds.").foregroundStyle(.secondary) }
                 Button("Show running app in Finder") { model.revealRunningApp() }.buttonStyle(WorkspaceButtonStyle())
             }.font(.system(size: 12)).padding(16).workspaceCard()
+            if health.checkedAt == nil { ProgressView("Checking access…") }
             ForEach(health.grants) { grant in
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: grant.allowed ? "checkmark.circle.fill" : "circle.dashed").foregroundStyle(grant.allowed ? Color.green : Color.orange)
@@ -136,11 +177,12 @@ struct PermissionHealthView: View {
                     }
                     Spacer()
                     Text(grant.status).font(.system(size: 10)).foregroundStyle(.secondary)
-                    Button("Settings") {
-                        if grant.id == "control" { model.requestAccessibility() }
+                    Button(grant.id == "browser" ? "Browser" : "Settings") {
+                        if grant.id == "browser" { model.openCommandCenter(page: .browser) }
+                        else if grant.id == "control" { model.requestAccessibility() }
                         else if grant.id == "notifications" { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!) }
                         else { model.openPrivacy(grant.pane) }
-                    }.buttonStyle(WorkspaceButtonStyle())
+                    }.buttonStyle(WorkspaceButtonStyle()).accessibilityLabel("Open settings for " + grant.title)
                 }.padding(14).workspaceCard()
             }
             Text("Automation access is granted separately for each target app. Keychain access is checked only when you use a saved credential; this health check never reads keys or triggers credential prompts. Granted permissions do not prove an operation will succeed.")
