@@ -39,7 +39,7 @@ The product illustrations are interactive HTML/CSS demos; they do not access the
 
 ## Update the installer
 
-Copy the new DMG and checksum into `dist/assets/`, then update the version, file size, download links, and early-access notes in `dist/index.html`. The included v0.13.2 DMG uses ad hoc signing and is not notarized; the download dialog explains this before the file link.
+Copy the new DMG and checksum into `dist/assets/`, then update the version, file size, download links, and early-access notes in `dist/index.html`. The included v0.14.2 DMG uses ad hoc signing and is not notarized; the download dialog explains this before the file link.
 
 ## Hosting configuration
 
