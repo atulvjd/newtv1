@@ -96,6 +96,10 @@ image_name="Newtv1-$version-$architecture.dmg"
 image="$work/$image_name"
 swift scripts/make-dmg-background.swift "$work/background.png"
 "$tools/bin/dmgbuild" -s scripts/dmg-settings.py -D "stage=$stage" -D "background=$work/background.png" "Newtv1 $version" "$image"
+if [[ "${NEWTV1_SIGN_IDENTITY:-}" != "" && "$NEWTV1_SIGN_IDENTITY" != "-" ]]; then
+    codesign --force --timestamp --sign "$NEWTV1_SIGN_IDENTITY" "$image"
+    codesign --verify --strict "$image"
+fi
 hdiutil verify "$image"
 hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mountpoint" "$image"
 attached=true
@@ -122,3 +126,5 @@ mv -f "$image" "$PWD/dist/$image_name"
 )
 echo "Created and verified: $PWD/dist/$image_name"
 echo "SHA-256: $PWD/dist/$image_name.sha256"
+
+python3 scripts/release-metadata.py --artifact "$PWD/dist/$image_name"

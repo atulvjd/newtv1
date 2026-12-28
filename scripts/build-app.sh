@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 configuration="${1:-release}"
+python3 scripts/release-metadata.py
 if [[ "$configuration" != "release" && "$configuration" != "debug" ]]; then
     echo "Usage: bash scripts/build-app.sh [release|debug]" >&2
     exit 1
@@ -29,6 +30,8 @@ sign_identity="${sign_identity:--}"
 fingerprint_file=".build/app-package-fingerprint"
 package_fingerprint="$(
     shasum -a 256 "$binary_dir/Newtv1" "$binary_dir/Newtv1BrowserHost" "$binary_dir/Newtv1ScreenReader" Resources/Info.plist Resources/Newtv1.entitlements scripts/make-icon.swift scripts/build-app.sh
+    if [[ -f Resources/UpdateKey.pub ]]; then shasum -a 256 Resources/UpdateKey.pub; fi
+    shasum -a 256 scripts/release-metadata.py
     printf '%s\n' "$sign_identity"
 )"
 if [[ -f "$fingerprint_file" && -d "$app" ]] && [[ "$(cat "$fingerprint_file")" == "$package_fingerprint" ]] && codesign --verify --deep --strict "$app" 2>/dev/null; then
@@ -40,13 +43,16 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary_dir/Newtv1" "$app/Contents/MacOS/Newtv1.next"
 mv -f "$app/Contents/MacOS/Newtv1.next" "$app/Contents/MacOS/Newtv1"
 cp "$binary_dir/Newtv1BrowserHost" "$app/Contents/MacOS/Newtv1BrowserHost"
-codesign --force --sign "$sign_identity" "$app/Contents/MacOS/Newtv1BrowserHost"
+helper_options=(--force)
+if [[ "$sign_identity" != "-" ]]; then helper_options+=(--options runtime --timestamp); fi
+codesign "${helper_options[@]}" --sign "$sign_identity" "$app/Contents/MacOS/Newtv1BrowserHost"
 cp "$binary_dir/Newtv1ScreenReader" "$app/Contents/MacOS/Newtv1ScreenReader"
-codesign --force --sign "$sign_identity" "$app/Contents/MacOS/Newtv1ScreenReader"
+codesign "${helper_options[@]}" --sign "$sign_identity" "$app/Contents/MacOS/Newtv1ScreenReader"
 cp Resources/Info.plist "$app/Contents/Info.plist"
+python3 scripts/release-metadata.py --prepare-bundle
 swift scripts/make-icon.swift "$app/Contents/Resources/Newtv1.icns"
 if [[ "$sign_identity" != "-" ]]; then
-    codesign --force --options runtime --sign "$sign_identity" --entitlements Resources/Newtv1.entitlements "$app"
+    codesign --force --options runtime --timestamp --sign "$sign_identity" --entitlements Resources/Newtv1.entitlements "$app"
 else
     codesign --force --sign - --entitlements Resources/Newtv1.entitlements "$app"
     echo "Development signature: after rebuilding, macOS may require re-adding this app in its Mac control permission pane."
