@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import CoreGraphics
 import CoreText
@@ -30,6 +31,74 @@ private func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T, 
 
 final class CommandTests {
     let parser = CommandParser()
+    func testUpdateTrust() throws {
+        let key = Curve25519.Signing.PrivateKey()
+        let body = Data("installer".utf8)
+        let fields: [String: Any] = ["version":"1.10.0", "build":40, "schemaVersion":1, "channel":"stable",
+            "architectures":["arm64"], "artifact":"Newtv1-1.10.0-arm64.dmg", "bytes":body.count,
+            "sha256":SHA256.hash(data: body).map { String(format: "%02x", $0) }.joined()]
+        let data = try JSONSerialization.data(withJSONObject: fields)
+        let signature = try key.signature(for: data)
+        func verify(_ payload: Data, preview: Bool = false, arch: String = "arm64", build: Int = 39) throws -> SignedUpdate {
+            try SignedUpdate.verify(payload, signature: signature, key: key.publicKey.rawRepresentation,
+                tag: "v1.10.0", preview: preview, arch: arch, installed: "1.9.0", build: build)
+        }
+        let release = try verify(data)
+        try release.validate(body)
+        XCTAssertThrowsError(try release.validate(Data("Installer".utf8)))
+        XCTAssertThrowsError(try verify(data + Data([32])))
+        XCTAssertThrowsError(try verify(data, preview: true))
+        XCTAssertThrowsError(try verify(data, arch: "x86_64"))
+        XCTAssertThrowsError(try verify(data, build: 40))
+        XCTAssertFalse(SignedUpdate.newer("1.1.0", than: "1.10.0"))
+        XCTAssertFalse(SignedUpdate.newer("2.0.0/../", than: "1.0.0"))
+    }
+
+    func testInterruptedCapture() {
+        typealias Flow = VoiceRequestLifecycle
+        XCTAssertEqual(Flow.interruption(input: 2, current: 3, microphone: true, requiresSpeech: true, speech: true), .input)
+        XCTAssertEqual(Flow.interruption(input: 0, current: 0, microphone: true, requiresSpeech: true, speech: true), .input)
+        XCTAssertEqual(Flow.interruption(input: 2, current: 2, microphone: false, requiresSpeech: false, speech: true), .microphone)
+        XCTAssertEqual(Flow.interruption(input: 2, current: 2, microphone: true, requiresSpeech: true, speech: false), .recognition)
+        XCTAssertEqual(Flow.interruption(input: 2, current: 2, microphone: true, requiresSpeech: false, speech: false), nil)
+        var flow = Flow()
+        for stage in 0...2 {
+            let token = flow.begin()
+            if stage > 0 { flow.listen(token) }
+            if stage > 1 { flow.finalize(token) }
+            XCTAssertTrue(flow.interrupt(token))
+            XCTAssertFalse(flow.claim(token, text: "late"))
+            let next = flow.begin()
+            XCTAssertFalse(flow.interrupt(token))
+            XCTAssertTrue(flow.listen(next))
+            XCTAssertTrue(flow.claim(next, text: "fresh"))
+        }
+    }
+
+    func testVoiceRequestLifecycle() throws {
+        var flow = VoiceRequestLifecycle()
+        let first = flow.begin()
+        XCTAssertFalse(flow.claim(first, text: "open Safari"))
+        XCTAssertTrue(flow.listen(first))
+        XCTAssertFalse(flow.claim(first, text: " \n"))
+        XCTAssertTrue(flow.finalize(first))
+        XCTAssertFalse(flow.finalize(first))
+        XCTAssertTrue(flow.claim(first, text: "open Safari"))
+        XCTAssertFalse(flow.claim(first, text: "open Safari"))
+        XCTAssertTrue(flow.listen(first))
+        XCTAssertTrue(flow.claim(first, text: "open Notes"))
+        flow.cancel()
+        XCTAssertFalse(flow.listen(first))
+        XCTAssertFalse(flow.claim(first, text: "old callback"))
+        let second = flow.begin()
+        XCTAssertFalse(flow.accepts(first))
+        XCTAssertFalse(flow.finalize(first))
+        XCTAssertTrue(flow.listen(second))
+        XCTAssertFalse(flow.claim(first, text: "stale session"))
+        XCTAssertTrue(flow.claim(second, text: "new request"))
+        XCTAssertEqual(flow.state, .delivered)
+        flow.cancel(); XCTAssertEqual(flow.state, .cancelled)
+    }
     func testHardwareBlackNotch() throws {
         var original = NotchConfiguration()
         original.finish = .glass; original.style = .floating
@@ -1334,6 +1403,9 @@ struct CoreChecks {
     static func main() {
         let suite = CommandTests()
         let cases: [(String, () throws -> Void)] = [
+            ("signed updates, channel, integrity and rollback", suite.testUpdateTrust),
+            ("voice interruption and explicit recovery", suite.testInterruptedCapture),
+            ("voice lifecycle stale sessions, duplicate claims, cancellation and continuous requests", suite.testVoiceRequestLifecycle),
             ("hardware-black notch attachment, compact geometry and profile compatibility", suite.testHardwareBlackNotch),
             ("interactive low-risk plans skip review while consequential plans retain it", suite.testInteractiveReviewPolicy),
             ("notch answer pagination preserves Unicode, whitespace and citations", suite.testAnswerPagination),
