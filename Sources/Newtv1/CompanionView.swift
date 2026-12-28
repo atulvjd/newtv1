@@ -203,12 +203,17 @@ struct AgentJobsView: View {
     @CompanionState private var includeArchived = false
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            HStack { VStack(alignment: .leading, spacing: 8) { Text("A place for every task.").font(.system(size: 30, weight: .semibold, design: .rounded)); Text("Plans, approvals, steps, and results stay visible while Newt works.").font(.system(size: 12)).foregroundStyle(WorkspaceTheme.secondary) }; Spacer(); Button("New task") { model.assistantMode = .agent; model.openCommandCenter(page: .companion) }.buttonStyle(WorkspaceButtonStyle()) }
+            HStack { VStack(alignment: .leading, spacing: 8) { Text("Tasks").font(.title.bold()).accessibilityAddTraits(.isHeader); Text("Plans, approvals, steps, and results stay visible while Newt works.").font(.system(size: 12)).foregroundStyle(WorkspaceTheme.secondary) }; Spacer(); Button("New task") { model.assistantMode = .agent; model.openCommandCenter(page: .companion) }.buttonStyle(WorkspaceButtonStyle()) }
             if model.agentJobs.isEmpty { WorkspaceEmptyState(icon: "checklist", title: "Room for your next idea.", detail: "Describe a task to Newt in Agent mode. Its plan, progress, and results will appear here.") }
-            HStack { TextField("Search tasks…", text: $search).textFieldStyle(WorkspaceFieldStyle()); Toggle("Include archived", isOn: $includeArchived).toggleStyle(WorkspaceToggleStyle()).fixedSize() }
-            ForEach(model.agentJobs.filter { (includeArchived || $0.archived != true) && (search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || $0.goal.localizedCaseInsensitiveContains(search)) }.sorted { ($0.id == model.selectedTaskID ? 0 : 1) < ($1.id == model.selectedTaskID ? 0 : 1) }) { job in
+            HStack { TextField("Search tasks…", text: $search).accessibilityLabel("Search tasks").textFieldStyle(WorkspaceFieldStyle()); Toggle("Include archived", isOn: $includeArchived).toggleStyle(WorkspaceToggleStyle()).fixedSize() }
+            let visible = model.agentJobs.filter { (includeArchived || $0.archived != true) && (search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || $0.goal.localizedCaseInsensitiveContains(search)) }.sorted { ($0.id == model.selectedTaskID ? 0 : 1) < ($1.id == model.selectedTaskID ? 0 : 1) }
+            if visible.isEmpty && !model.agentJobs.isEmpty {
+                WorkspaceEmptyState(icon: "magnifyingglass", title: "No matching tasks", detail: "Change your search or include archived tasks.")
+                Button("Show all tasks") { search = ""; includeArchived = true }.buttonStyle(WorkspaceButtonStyle())
+            }
+            ForEach(visible) { job in
                 VStack(alignment: .leading, spacing: 13) {
-                    HStack { Label(job.title, systemImage: "sparkles").font(.system(size: 17, weight: .medium)); Spacer(); Text(job.status.rawValue.uppercased()).font(.system(size: 9, design: .monospaced)).foregroundStyle(job.status == .failed ? .orange : model.notch.tint) }
+                    HStack { Label(job.title, systemImage: "sparkles").font(.system(size: 17, weight: .medium)); Spacer(); Text(job.status.rawValue).font(.caption.weight(.medium)).foregroundStyle(job.status == .failed ? Color.orange : WorkspaceTheme.secondary) }
                     Text(job.goal).font(.system(size: 12)).foregroundStyle(WorkspaceTheme.secondary)
                     ForEach(Array(job.steps.enumerated()), id: \.offset) { index, step in HStack { Text(String(format: "%02d", index + 1)).foregroundStyle(WorkspaceTheme.secondary); Text(step) }.font(.system(size: 11, design: .monospaced)) }
                     Text(job.detail).font(.system(size: 12)).textSelection(.enabled)
